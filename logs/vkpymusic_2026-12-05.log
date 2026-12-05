@@ -1,0 +1,2 @@
+2026-12-05 21:41:18,951 | token_receiver.py(255) | token_receiver.auth(...) | [ERROR] Password bruteforce attempt!
+2026-12-05 21:41:38,783 | token_receiver.py(255) | token_receiver.auth(...) | [ERROR] Password bruteforce attempt!
