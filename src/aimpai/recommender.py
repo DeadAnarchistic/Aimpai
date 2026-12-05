@@ -29,7 +29,7 @@ CLAP_MODEL_ID = "laion/clap-htsat-unfused"
 
 print("[AI-Wave] Загружаю аудио-модель CLAP...", flush=True)
 processor = ClapProcessor.from_pretrained(CLAP_MODEL_ID)
-clap_model = ClapModel.from_pretrained(CLAP_MODEL_ID)
+clap_model = ClapModel.from_pretrained(CLAP_MODEL_ID, use_safetensors=True)
 clap_model.eval()
 
 MOOD_ANCHORS = [
@@ -327,6 +327,12 @@ LOVE_KEYWORDS = (
 )
 
 
+def _sanitize_prompt_text(val: str) -> str:
+    clean = re.sub(r"[\r\n\x00-\x1f]+", " ", str(val or ""))
+    clean = re.sub(r"[`"\{\}]", "", clean)
+    return clean.strip()[:90]
+
+
 def detect_track_theme(artist: str, title: str) -> str:
     try:
         q = f"""Определи главную тему песни '{artist} - {title}' (если песня тебе не знакома, оцени по смыслу названия).
@@ -392,7 +398,7 @@ def main():
                 is_ru = is_russian_text(f"{s_artist} {s_title}")
                 lang_rule = "Подбирай ТОЛЬКО русскоязычных исполнителей! " if is_ru else ""
                 prompt = (
-                    f"Трек: {s_artist} - {s_title}. {audio_hint}{strict_genre_rule}{lang_rule}"
+                    f"Трек: {_sanitize_prompt_text(s_artist)} - {_sanitize_prompt_text(s_title)}. {audio_hint}{strict_genre_rule}{lang_rule}"
                     "Подбери 6 известных популярных треков в том же стиле и эпохе (без каверов и ноунеймов). "
                     f"Не предлагай '{s_artist} - {s_title}'. ТОЛЬКО строки формата:\nИсполнитель - Название трека"
                 )

@@ -22,6 +22,17 @@ BAD_KEYWORDS = (
 )
 
 
+def _is_valid_mp3_bytes(data: bytes) -> bool:
+    if not (250_000 <= len(data) <= 40 * 1024 * 1024):
+        return False
+    # Проверяем ID3v2 заголовок или синхрослово MPEG Audio фрейма
+    if data[:3] == b"ID3":
+        return True
+    if len(data) >= 2 and data[0] == 0xFF and (data[1] & 0xE0) == 0xE0:
+        return True
+    return False
+
+
 def sanitize_filename(name: str) -> str:
     return re.sub(r'[\\/*?:"<>|]', "", name).strip()
 
@@ -166,11 +177,19 @@ def download_from_muzofond(artist: str, title: str, target_dir: Path, expected_d
             candidates.append(mp3_url)
 
         for mp3_url in candidates[:3]:
+            if not mp3_url.startswith("https://"):
+                continue
             audio_resp = s.get(mp3_url, headers={"Referer": search_url}, timeout=25)
-            if audio_resp.status_code == 200 and len(audio_resp.content) > 250_000:
-                safe_name = sanitize_filename(f"{artist} - {title}")
+            ctype = audio_resp.headers.get("Content-Type", "").lower()
+            if (
+                audio_resp.status_code == 200
+                and ("audio" in ctype or "octet-stream" in ctype)
+                and _is_valid_mp3_bytes(audio_resp.content)
+            ):
+                safe_name = sanitize_filename(f"{artist} - {title}")[:140]
                 out_path = target_dir / f"{safe_name}.mp3"
                 out_path.write_bytes(audio_resp.content)
+                out_path.chmod(0o600)
                 return str(out_path)
     except Exception as e:
         print(f"   -> [Muzofond] Ошибка: {e}", flush=True)
