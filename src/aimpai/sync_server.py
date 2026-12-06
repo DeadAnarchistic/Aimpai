@@ -143,6 +143,91 @@ def download_track(track_id: int):
     )
 
 
+
+import random
+import numpy as np
+
+class WaveRequest(BaseModel):
+    mode: str = "general"
+    seed_track_id: Optional[int] = None
+    liked_ids: list[int] = []
+    disliked_ids: list[int] = []
+    recent_ids: list[int] = []
+    limit: int = 40
+
+class WaveResponse(BaseModel):
+    mode: str
+    label: str
+    track_ids: list[int]
+
+class FeedbackRequest(BaseModel):
+    track_id: int
+    action: str
+
+@app.post("/api/feedback", dependencies=[Depends(verify_token)])
+def post_feedback(req: FeedbackRequest):
+    conn = get_connection()
+    cur = conn.cursor()
+    if req.action == "like":
+        cur.execute("UPDATE main_library SET taste_weight = MIN(3.0, COALESCE(taste_weight, 1.0) + 0.35) WHERE id = ?", (req.track_id,))
+    elif req.action == "dislike":
+        cur.execute("UPDATE main_library SET taste_weight = MAX(0.15, COALESCE(taste_weight, 1.0) - 0.35) WHERE id = ?", (req.track_id,))
+    conn.commit()
+    conn.close()
+    return {"status": "ok"}
+
+@app.post("/api/wave/recommend", response_model=WaveResponse, dependencies=[Depends(verify_token)])
+def build_ai_wave(req: WaveRequest):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT id, artist, title, taste_weight, embedding FROM main_library WHERE status = 'downloaded' AND file_path IS NOT NULL")
+    items = []
+    for tid, artist, title, weight, blob in cur.fetchall():
+        vec = None
+        if blob:
+            arr = np.frombuffer(blob, dtype=np.float32)
+            if arr.shape == (512,) and np.linalg.norm(arr) > 1e-8:
+                vec = arr / np.linalg.norm(arr)
+        items.append({"id": tid, "artist": artist or "", "title": title or "", "weight": float(weight or 1.0), "vec": vec})
+    conn.close()
+
+    by_id = {it["id"]: it for it in items}
+    liked_set, disliked_set, recent_set = set(req.liked_ids), set(req.disliked_ids), set(req.recent_ids[-15:])
+    target_vec, label = None, "Моя ИИ-волна"
+
+    if req.mode == "track" and req.seed_track_id in by_id:
+        seed = by_id[req.seed_track_id]
+        label = f"ИИ-волна: {seed['artist']} — {seed['title']}"
+        target_vec = seed["vec"]
+    else:
+        vecs = [it["vec"] for it in items if it["vec"] is not None]
+        weights = [max(0.05, it["weight"] * (1.8 if it["id"] in liked_set else (0.2 if it["id"] in disliked_set else 1.0))) for it in items if it["vec"] is not None]
+        if vecs:
+            target_vec = np.average(vecs, axis=0, weights=weights)
+            target_vec /= max(np.linalg.norm(target_vec), 1e-8)
+
+    scored = []
+    for it in items:
+        if req.mode == "track" and it["id"] == req.seed_track_id:
+            continue
+        score = float(np.dot(target_vec, it["vec"])) if (target_vec is not None and it["vec"] is not None) else 0.5
+        score *= (0.85 + 0.15 * min(2.5, it["weight"]))
+        if it["id"] in liked_set: score *= 1.15
+        if it["id"] in disliked_set: score *= 0.35
+        if it["id"] in recent_set: score *= 0.45
+        scored.append((score + random.uniform(-0.04, 0.04), it))
+
+    scored.sort(key=lambda x: x[0], reverse=True)
+    res = [req.seed_track_id] if (req.mode == "track" and req.seed_track_id in by_id) else []
+    recent_art = []
+    pool = [it for _, it in scored]
+    while pool and len(res) < req.limit:
+        idx = next((i for i, c in enumerate(pool[:15]) if c["artist"].lower() not in recent_art[-2:]), 0)
+        ch = pool.pop(idx)
+        res.append(ch["id"])
+        recent_art.append(ch["artist"].lower())
+    return WaveResponse(mode=req.mode, label=label, track_ids=res)
+
 if __name__ == "__main__":
     # Слушаем 0.0.0.0, чтобы сервер был доступен по локальному Wi-Fi и через Tailscale
     uvicorn.run("aimpai.sync_server:app", host="0.0.0.0", port=8765, reload=False)

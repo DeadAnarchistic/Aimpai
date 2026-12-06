@@ -125,4 +125,15 @@ class LocalDatabase(context: Context) : SQLiteOpenHelper(context, "aimpai_mobile
         }
         return list
     }
+
+    fun adjustTrackWeight(id: Int, delta: Float): Float {
+        val cur = readableDatabase.rawQuery("SELECT taste_weight FROM tracks WHERE id = ?", arrayOf(id.toString()))
+        var w = 1.0f
+        cur.use { if (it.moveToFirst()) w = it.getFloat(0) }
+        val newW = (w + delta).coerceIn(0.15f, 3.0f)
+        val values = ContentValues().apply { put("taste_weight", newW) }
+        writableDatabase.update("tracks", values, "id = ?", arrayOf(id.toString()))
+        return newW
+    }
+
 }

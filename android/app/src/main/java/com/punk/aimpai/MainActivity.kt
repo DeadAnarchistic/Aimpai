@@ -9,15 +9,14 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -34,28 +33,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 
-private val BgDark = Color(0xFF16181D)
-private val CardDark = Color(0xFF21242C)
-private val AccentYellow = Color(0xFFF5C518)
-private val TextPrimary = Color(0xFFF0F2F5)
-private val TextSecondary = Color(0xFF9AA0A6)
-
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
-                    background = BgDark,
-                    surface = CardDark,
-                    primary = AccentYellow,
-                    onPrimary = Color.Black,
-                    onBackground = TextPrimary,
-                    onSurface = TextPrimary
+                    background = BgDark, surface = CardDark, primary = AccentYellow,
+                    onPrimary = Color.Black, onBackground = TextPrimary, onSurface = TextPrimary
                 )
-            ) {
-                AimpMobileApp()
-            }
+            ) { AimpMobileApp() }
         }
     }
 }
@@ -69,281 +56,202 @@ fun AimpMobileApp() {
     val prefs = remember { context.getSharedPreferences("aimpai_prefs", Context.MODE_PRIVATE) }
 
     var tracks by remember { mutableStateOf(db.getAllTracks()) }
+    var selectedTab by remember { mutableIntStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
     var currentTrack by remember { mutableStateOf<LocalTrack?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
+    var shuffleEnabled by remember { mutableStateOf(false) }
+    var repeatMode by remember { mutableIntStateOf(0) }
 
-    var waveSeed by remember { mutableStateOf<LocalTrack?>(null) }
-    var waveHistory by remember { mutableStateOf(mutableListOf<LocalTrack>()) }
-    var waveRecentIds by remember { mutableStateOf(mutableSetOf<Int>()) }
+    var waveMode by remember { mutableStateOf("NONE") }
+    var waveLabel by remember { mutableStateOf("Волна выключена") }
+    var waveTargetVec by remember { mutableStateOf<FloatArray?>(null) }
+    var aiQueue by remember { mutableStateOf<List<LocalTrack>>(emptyList()) }
+    var waveHistory by remember { mutableStateOf<List<LocalTrack>>(emptyList()) }
+    var waveRecentIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var sessionLikedIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var sessionDislikedIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var isLoadingAi by remember { mutableStateOf(false) }
 
     var showSyncDialog by remember { mutableStateOf(false) }
-    var serverUrl by remember { mutableStateOf(prefs.getString("server_url", "http://192.168.1.100:8765") ?: "") }
+    var serverUrl by remember { mutableStateOf(prefs.getString("server_url", "http://192.168.3.20:8765") ?: "") }
     var syncToken by remember { mutableStateOf(prefs.getString("sync_token", "aimpai_local_secret_2026") ?: "") }
+    var isServerOnline by remember { mutableStateOf(false) }
     var isSyncing by remember { mutableStateOf(false) }
     var syncStatus by remember { mutableStateOf("") }
-
     var controller by remember { mutableStateOf<MediaController?>(null) }
 
-    fun playSingleTrack(track: LocalTrack) {
-        val ctrl = controller ?: return
-        val file = File(track.localPath)
-        if (!file.exists()) return
-        val item = MediaItem.Builder()
-            .setUri(Uri.fromFile(file))
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(track.title)
-                    .setArtist(track.artist)
-                    .build()
-            )
-            .build()
-        ctrl.setMediaItem(item)
-        ctrl.prepare()
-        ctrl.play()
-        currentTrack = track
-    }
-
-    fun playNextInWave() {
-        val seed = waveSeed ?: return
-        val next = WaveEngine.pickNextTrackForSeed(seed, tracks, db.getAllDisliked(), waveRecentIds)
-        if (next != null) {
-            waveRecentIds.add(next.id)
-            waveHistory.add(next)
-            playSingleTrack(next)
+    LaunchedEffect(serverUrl) {
+        while (true) {
+            isServerOnline = syncManager.checkServerOnline(serverUrl)
+            delay(8000L)
         }
     }
 
-    fun startTrackWave(seed: LocalTrack) {
-        waveSeed = seed
-        waveHistory = mutableListOf(seed)
-        waveRecentIds = mutableSetOf(seed.id)
-        playSingleTrack(seed)
+    fun playTrack(cand: LocalTrack, pushHistory: Boolean = true) {
+        val ctrl = controller ?: return
+        val file = File(cand.localPath)
+        if (!file.exists()) return
+        val item = MediaItem.Builder().setUri(Uri.fromFile(file))
+            .setMediaMetadata(MediaMetadata.Builder().setTitle(cand.title).setArtist(cand.artist).build()).build()
+        ctrl.setMediaItem(item); ctrl.prepare(); ctrl.play()
+        currentTrack = cand
+        waveRecentIds = waveRecentIds + cand.id
+        if (pushHistory && waveHistory.lastOrNull()?.id != cand.id) waveHistory = waveHistory + cand
+    }
+
+    fun startOfflineWave(cand: LocalTrack?) {
+        val start = cand ?: tracks.filter { File(it.localPath).exists() }.randomOrNull() ?: return
+        waveMode = if (cand != null) "OFFLINE_TRACK" else "OFFLINE_GENERAL"
+        waveLabel = if (cand != null) "Офлайн волна: ${cand.artist} - ${cand.title}" else "Офлайн волна по вкусу"
+        waveTargetVec = start.embedding?.let { WaveEngine.normalize(it) }
+        aiQueue = emptyList(); waveHistory = emptyList(); waveRecentIds = setOf(start.id)
+        playTrack(start)
+    }
+
+    fun startAiWave(mode: String, seed: LocalTrack? = null) {
+        if (!isServerOnline) { startOfflineWave(seed); return }
+        scope.launch {
+            isLoadingAi = true
+            val res = syncManager.fetchAiWave(serverUrl, syncToken, mode, seed?.id, sessionLikedIds, sessionDislikedIds, waveRecentIds)
+            isLoadingAi = false
+            res.onSuccess { (lbl, ids) ->
+                val byId = tracks.associateBy { it.id }
+                val q = ids.mapNotNull { byId[it] }.filter { File(it.localPath).exists() }
+                if (q.isNotEmpty()) {
+                    waveMode = "AI_SERVER"; waveLabel = lbl; waveHistory = emptyList(); waveRecentIds = emptySet()
+                    aiQueue = q.drop(1); playTrack(q.first())
+                } else startOfflineWave(seed)
+            }.onFailure { startOfflineWave(seed) }
+        }
+    }
+
+    fun playNext(adaptPositive: Boolean = false) {
+        val cur = currentTrack
+        if (repeatMode == 2 && cur != null) { playTrack(cur, false); return }
+        if (adaptPositive && cur != null && waveMode.startsWith("OFFLINE")) {
+            waveTargetVec = WaveEngine.blendPositive(waveTargetVec, cur.embedding, 0.22f)
+        }
+        if (waveMode == "AI_SERVER" && aiQueue.isNotEmpty()) {
+            val nxt = aiQueue.first(); aiQueue = aiQueue.drop(1); playTrack(nxt); return
+        }
+        if (waveMode.startsWith("OFFLINE")) {
+            val nxt = WaveEngine.pickNextTrack(waveTargetVec, tracks, db.getAllDisliked(), waveRecentIds, waveHistory.map { it.artist }, sessionDislikedIds)
+            if (nxt != null) { playTrack(nxt); return }
+        }
+        if (tracks.isEmpty()) return
+        if (shuffleEnabled) { playTrack(tracks.random()); return }
+        val idx = tracks.indexOfFirst { it.id == cur?.id }
+        val nextIdx = if (idx >= 0 && idx + 1 < tracks.size) idx + 1 else if (repeatMode == 1) 0 else -1
+        if (nextIdx >= 0) playTrack(tracks[nextIdx])
+    }
+
+    fun playPrev() {
+        if (positionMs > 3000L) { controller?.seekTo(0L); return }
+        if (waveHistory.size > 1) {
+            val prev = waveHistory[waveHistory.size - 2]; waveHistory = waveHistory.dropLast(1); playTrack(prev, false); return
+        }
+        val idx = tracks.indexOfFirst { it.id == currentTrack?.id }
+        if (idx > 0) playTrack(tracks[idx - 1], false)
+    }
+
+    fun onLike() {
+        val t = currentTrack ?: return
+        db.adjustTrackWeight(t.id, 0.35f); tracks = db.getAllTracks()
+        sessionLikedIds = sessionLikedIds + t.id; sessionDislikedIds = sessionDislikedIds - t.id
+        waveTargetVec = WaveEngine.blendPositive(waveTargetVec, t.embedding, 0.35f)
+        if (isServerOnline) scope.launch { syncManager.sendFeedback(serverUrl, syncToken, t.id, "like") }
+    }
+
+    fun onDislike() {
+        val t = currentTrack ?: return
+        db.adjustTrackWeight(t.id, -0.35f); tracks = db.getAllTracks()
+        sessionDislikedIds = sessionDislikedIds + t.id; sessionLikedIds = sessionLikedIds - t.id
+        waveTargetVec = WaveEngine.repelNegative(waveTargetVec, t.embedding, 0.32f)
+        aiQueue = aiQueue.filter { it.id != t.id }
+        if (isServerOnline) scope.launch { syncManager.sendFeedback(serverUrl, syncToken, t.id, "dislike") }
+        playNext(false)
     }
 
     DisposableEffect(context) {
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
         future.addListener({
-            val ctrl = future.get()
-            controller = ctrl
+            val ctrl = future.get(); controller = ctrl
             ctrl.addListener(object : Player.Listener {
-                override fun onIsPlayingChanged(playing: Boolean) {
-                    isPlaying = playing
-                }
+                override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
                 override fun onPlaybackStateChanged(state: Int) {
-                    if (state == Player.STATE_READY) {
-                        durationMs = ctrl.duration.coerceAtLeast(0L)
-                    } else if (state == Player.STATE_ENDED) {
-                        if (waveSeed != null) {
-                            playNextInWave()
-                        } else if (tracks.isNotEmpty()) {
-                            val idx = tracks.indexOfFirst { it.id == currentTrack?.id }
-                            val nextIdx = if (idx >= 0 && idx + 1 < tracks.size) idx + 1 else 0
-                            playSingleTrack(tracks[nextIdx])
-                        }
-                    }
+                    if (state == Player.STATE_READY) durationMs = ctrl.duration.coerceAtLeast(0L)
+                    else if (state == Player.STATE_ENDED) playNext(true)
                 }
             })
         }, MoreExecutors.directExecutor())
-
-        onDispose {
-            MediaController.releaseFuture(future)
-        }
+        onDispose { MediaController.releaseFuture(future) }
     }
 
     LaunchedEffect(isPlaying) {
         while (isPlaying) {
             positionMs = controller?.currentPosition ?: 0L
             durationMs = (controller?.duration ?: 0L).coerceAtLeast(0L)
-            delay(500)
-        }
-    }
-
-    val filteredTracks = remember(tracks, searchQuery) {
-        if (searchQuery.isBlank()) tracks
-        else tracks.filter {
-            it.artist.contains(searchQuery, ignoreCase = true) ||
-            it.title.contains(searchQuery, ignoreCase = true)
+            delay(400L)
         }
     }
 
     Scaffold(
         topBar = {
-            Column(modifier = Modifier.background(BgDark).padding(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "AimpAI Mobile (${tracks.size})",
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = AccentYellow
-                    )
-                    IconButton(onClick = { showSyncDialog = true }) {
-                        Icon(Icons.Default.Sync, contentDescription = "Синхронизация", tint = AccentYellow)
+            Row(
+                Modifier.fillMaxWidth().background(BgDark).padding(horizontal = 14.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text("AimpAI (${tracks.size})", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = AccentYellow)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(if (isServerOnline) OnlineGreen else OfflineGray))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (isServerOnline) "ПК Онлайн • ИИ доступен" else "Офлайн-режим", fontSize = 11.sp, color = if (isServerOnline) OnlineGreen else TextSecondary)
                     }
                 }
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("Поиск трека или исполнителя...", color = TextSecondary) },
-                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                    singleLine = true,
-                    shape = RoundedCornerShape(10.dp)
-                )
-                if (waveSeed != null) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 8.dp)
-                            .background(CardDark, RoundedCornerShape(8.dp))
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "🌊 Волна: ${waveSeed!!.artist} - ${waveSeed!!.title}",
-                            color = AccentYellow,
-                            fontSize = 13.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(onClick = { waveSeed = null }) {
-                            Text("Стоп", color = Color.Red, fontSize = 12.sp)
-                        }
-                    }
-                }
+                IconButton(onClick = { showSyncDialog = true }) { Icon(Icons.Default.Sync, "Sync", tint = AccentYellow) }
             }
         },
         bottomBar = {
-            if (currentTrack != null) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(CardDark)
-                        .padding(12.dp)
-                ) {
-                    Text(
-                        text = "${currentTrack!!.artist} — ${currentTrack!!.title}",
-                        color = TextPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (durationMs > 0) {
-                        Slider(
-                            value = positionMs.toFloat().coerceIn(0f, durationMs.toFloat()),
-                            onValueChange = { controller?.seekTo(it.toLong()) },
-                            valueRange = 0f..durationMs.toFloat(),
-                            colors = SliderDefaults.colors(thumbColor = AccentYellow, activeTrackColor = AccentYellow)
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(onClick = {
-                            if (waveSeed != null && waveHistory.size > 1) {
-                                waveHistory.removeLastOrNull()
-                                waveHistory.lastOrNull()?.let { playSingleTrack(it) }
-                            } else {
-                                val idx = tracks.indexOfFirst { it.id == currentTrack?.id }
-                                if (idx > 0) playSingleTrack(tracks[idx - 1])
+            Column {
+                if (currentTrack != null && selectedTab != 2) {
+                    Surface(color = CardDark, modifier = Modifier.fillMaxWidth().clickable { selectedTab = 2 }) {
+                        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(currentTrack!!.title, fontWeight = FontWeight.Bold, color = AccentYellow, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(currentTrack!!.artist, fontSize = 12.sp, color = TextSecondary, maxLines = 1)
                             }
-                        }) {
-                            Icon(Icons.Default.SkipPrevious, contentDescription = "Назад", tint = TextPrimary)
-                        }
-                        IconButton(onClick = {
-                            if (isPlaying) controller?.pause() else controller?.play()
-                        }) {
-                            Icon(
-                                if (isPlaying) Icons.Default.PauseCircle else Icons.Default.PlayCircle,
-                                contentDescription = "Пауза/Пуск",
-                                tint = AccentYellow,
-                                modifier = Modifier.size(44.dp)
-                            )
-                        }
-                        IconButton(onClick = {
-                            if (waveSeed != null) {
-                                playNextInWave()
-                            } else {
-                                val idx = tracks.indexOfFirst { it.id == currentTrack?.id }
-                                if (idx >= 0 && idx + 1 < tracks.size) playSingleTrack(tracks[idx + 1])
+                            IconButton(onClick = { onDislike() }) { Icon(Icons.Default.ThumbDown, "Dislike", tint = TextSecondary) }
+                            IconButton(onClick = { if (isPlaying) controller?.pause() else controller?.play() }) {
+                                Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Play", tint = AccentYellow)
                             }
-                        }) {
-                            Icon(Icons.Default.SkipNext, contentDescription = "Вперёд", tint = TextPrimary)
-                        }
-                        IconButton(onClick = { currentTrack?.let { startTrackWave(it) } }) {
-                            Icon(
-                                Icons.Default.Waves,
-                                contentDescription = "Волна по треку",
-                                tint = if (waveSeed?.id == currentTrack?.id) AccentYellow else TextSecondary
-                            )
+                            IconButton(onClick = { playNext(false) }) { Icon(Icons.Default.SkipNext, "Next", tint = TextPrimary) }
                         }
                     }
+                }
+                NavigationBar(containerColor = BgDark) {
+                    NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 }, icon = { Icon(Icons.Default.QueueMusic, null) }, label = { Text("Треки") })
+                    NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 }, icon = { Icon(Icons.Default.Waves, null) }, label = { Text("Волна") })
+                    NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 }, icon = { Icon(Icons.Default.PlayCircle, null) }, label = { Text("Плеер") })
                 }
             }
         }
-    ) { padding ->
-        if (filteredTracks.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "Библиотека пуста.\nНажмите ↻ сверху для синхронизации с ПК.",
-                    color = TextSecondary
-                )
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(padding).background(BgDark)
-            ) {
-                items(filteredTracks, key = { it.id }) { track ->
-                    val isCurrent = track.id == currentTrack?.id
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                waveSeed = null
-                                playSingleTrack(track)
-                            }
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = track.title,
-                                color = if (isCurrent) AccentYellow else TextPrimary,
-                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = track.artist,
-                                color = TextSecondary,
-                                fontSize = 13.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        IconButton(onClick = { startTrackWave(track) }) {
-                            Icon(
-                                Icons.Default.Waves,
-                                contentDescription = "Волна по треку",
-                                tint = if (waveSeed?.id == track.id) AccentYellow else TextSecondary
-                            )
-                        }
-                    }
-                    HorizontalDivider(color = CardDark, thickness = 1.dp)
-                }
+    ) { pad ->
+        Box(Modifier.fillMaxSize().background(BgDark).padding(pad)) {
+            when (selectedTab) {
+                0 -> TracksTab(tracks, searchQuery, { searchQuery = it }, currentTrack, isServerOnline,
+                    { waveMode = "NONE"; playTrack(it) }, { startOfflineWave(it) }, { startAiWave("track", it) })
+                1 -> WaveTab(waveMode, waveLabel, isServerOnline, isLoadingAi, aiQueue,
+                    { startAiWave("general") }, { startOfflineWave(null) },
+                    { waveMode = "NONE"; waveLabel = "Волна выключена"; aiQueue = emptyList() })
+                2 -> PlayerTab(currentTrack, isPlaying, positionMs, durationMs, shuffleEnabled, repeatMode,
+                    if (waveMode == "NONE") null else waveLabel, { controller?.seekTo(it) },
+                    { shuffleEnabled = !shuffleEnabled }, { repeatMode = (repeatMode + 1) % 3 },
+                    { if (isPlaying) controller?.pause() else controller?.play() }, { playPrev() }, { playNext(false) }, { onLike() }, { onDislike() })
             }
         }
     }
@@ -353,55 +261,26 @@ fun AimpMobileApp() {
             onDismissRequest = { if (!isSyncing) showSyncDialog = false },
             title = { Text("Синхронизация с ПК", color = AccentYellow) },
             text = {
-                Column {
-                    OutlinedTextField(
-                        value = serverUrl,
-                        onValueChange = { serverUrl = it },
-                        label = { Text("Адрес ПК (Wi-Fi или Tailscale)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = syncToken,
-                        onValueChange = { syncToken = it },
-                        label = { Text("Токен (X-Sync-Token)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (syncStatus.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(syncStatus, color = TextPrimary, fontSize = 13.sp)
-                    }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = serverUrl, onValueChange = { serverUrl = it }, label = { Text("Адрес ПК") }, singleLine = true)
+                    OutlinedTextField(value = syncToken, onValueChange = { syncToken = it }, label = { Text("Токен") }, singleLine = true)
+                    if (syncStatus.isNotEmpty()) Text(syncStatus, fontSize = 12.sp, color = AccentYellow)
                 }
             },
             confirmButton = {
-                Button(
-                    enabled = !isSyncing,
-                    onClick = {
-                        prefs.edit()
-                            .putString("server_url", serverUrl)
-                            .putString("sync_token", syncToken)
-                            .apply()
+                Button(enabled = !isSyncing, onClick = {
+                    prefs.edit().putString("server_url", serverUrl).putString("sync_token", syncToken).apply()
+                    scope.launch {
                         isSyncing = true
-                        scope.launch {
-                            val res = syncManager.syncWithPc(serverUrl, syncToken) { msg ->
-                                syncStatus = msg
-                            }
-                            syncStatus = res.getOrElse { "Ошибка: ${it.message}" }
-                            tracks = db.getAllTracks()
-                            isSyncing = false
-                        }
+                        val res = syncManager.syncWithPc(serverUrl, syncToken) { syncStatus = it }
+                        syncStatus = res.getOrElse { "Ошибка: ${it.message}" }
+                        tracks = db.getAllTracks()
+                        isServerOnline = syncManager.checkServerOnline(serverUrl)
+                        isSyncing = false
                     }
-                ) {
-                    Text(if (isSyncing) "Загрузка..." else "Обновить")
-                }
+                }) { Text("Обновить") }
             },
-            dismissButton = {
-                TextButton(enabled = !isSyncing, onClick = { showSyncDialog = false }) {
-                    Text("Закрыть")
-                }
-            }
+            dismissButton = { TextButton(enabled = !isSyncing, onClick = { showSyncDialog = false }) { Text("Закрыть") } }
         )
     }
 }

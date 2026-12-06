@@ -3,7 +3,10 @@ package com.punk.aimpai
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
@@ -141,4 +144,76 @@ class SyncManager(private val context: Context, private val db: LocalDatabase) {
             Result.failure(e)
         }
     }
+
+    private val pingClient = OkHttpClient.Builder()
+        .connectTimeout(2, TimeUnit.SECONDS)
+        .readTimeout(2, TimeUnit.SECONDS)
+        .build()
+
+    suspend fun checkServerOnline(baseUrl: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val cleanUrl = baseUrl.trim().trimEnd('/')
+            if (cleanUrl.isBlank()) return@withContext false
+            val req = Request.Builder().url("$cleanUrl/api/ping").build()
+            pingClient.newCall(req).execute().use { it.isSuccessful }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    suspend fun sendFeedback(baseUrl: String, token: String, trackId: Int, action: String) = withContext(Dispatchers.IO) {
+        try {
+            val cleanUrl = baseUrl.trim().trimEnd('/')
+            val bodyJson = JSONObject().apply {
+                put("track_id", trackId)
+                put("action", action)
+            }.toString()
+            val req = Request.Builder()
+                .url("$cleanUrl/api/feedback")
+                .addHeader("X-Sync-Token", token.trim())
+                .post(bodyJson.toRequestBody("application/json".toMediaType()))
+                .build()
+            pingClient.newCall(req).execute().close()
+        } catch (_: Exception) { }
+    }
+
+    suspend fun fetchAiWave(
+        baseUrl: String,
+        token: String,
+        mode: String,
+        seedTrackId: Int?,
+        likedIds: Set<Int>,
+        dislikedIds: Set<Int>,
+        recentIds: Set<Int>
+    ): Result<Pair<String, List<Int>>> = withContext(Dispatchers.IO) {
+        try {
+            val cleanUrl = baseUrl.trim().trimEnd('/')
+            val payload = JSONObject().apply {
+                put("mode", mode)
+                if (seedTrackId != null) put("seed_track_id", seedTrackId)
+                put("liked_ids", JSONArray(likedIds.toList()))
+                put("disliked_ids", JSONArray(dislikedIds.toList()))
+                put("recent_ids", JSONArray(recentIds.toList()))
+                put("limit", 45)
+            }.toString()
+
+            val req = Request.Builder()
+                .url("$cleanUrl/api/wave/recommend")
+                .addHeader("X-Sync-Token", token.trim())
+                .post(payload.toRequestBody("application/json".toMediaType()))
+                .build()
+
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext Result.failure(Exception("HTTP ${resp.code}"))
+                val root = JSONObject(resp.body?.string() ?: "{}")
+                val label = root.optString("label", "ИИ-волна")
+                val arr = root.optJSONArray("track_ids") ?: JSONArray()
+                val ids = List(arr.length()) { arr.getInt(it) }
+                Result.success(label to ids)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
 }
