@@ -188,8 +188,9 @@ def post_feedback(req: FeedbackRequest):
     conn = get_connection()
     cur = conn.cursor()
     if req.action == "like" and req.track_id >= TEMP_ID_OFFSET:
+        row = conn.execute("SELECT artist, title, file_path FROM temp_tracks WHERE id = ?", (req.track_id - TEMP_ID_OFFSET,)).fetchone()
         conn.close()
-        promote_temp_track_to_library(req.track_id)
+        promote_temp_track_to_library(req.track_id, row[0] if row else "", row[1] if row else "", Path(row[2]).name if (row and row[2]) else "")
         return {"status": "promoted"}
     if req.action == "like":
         cur.execute("UPDATE main_library SET taste_weight = MIN(3.0, COALESCE(taste_weight, 1.0) + 0.35) WHERE id = ?", (req.track_id,))
@@ -202,12 +203,11 @@ def post_feedback(req: FeedbackRequest):
 @app.post("/api/wave/recommend", response_model=WaveResponse, dependencies=[Depends(verify_token)])
 def build_ai_wave(req: WaveRequest):
     w_type = "track" if req.mode == "track" else "general"
-    lbl = trigger_pc_wave(w_type, req.seed_track_id)
+    lbl, _ = trigger_pc_wave(w_type, req.seed_track_id)
     excl = set(req.recent_ids) | set(req.disliked_ids)
-    fresh = collect_fresh_temp_tracks(w_type, exclude_virtual_ids=excl, limit=req.limit, wait_sec=10.0)
-    if fresh:
-        ids = [x["id"] for x in fresh]
-        return WaveResponse(mode=req.mode, label=lbl, track_ids=ids)
+    fresh = collect_fresh_temp_tracks(w_type, exclude_virtual_ids=excl, limit=req.limit, wait_sec=28.0)
+    ids = [x["id"] for x in fresh]
+    return WaveResponse(mode=req.mode, label=lbl, track_ids=ids)
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("SELECT id, artist, title, taste_weight, embedding FROM main_library WHERE status = 'downloaded' AND file_path IS NOT NULL")
