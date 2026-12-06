@@ -206,7 +206,7 @@ def build_ai_wave(req: WaveRequest):
     excl = set(req.recent_ids) | set(req.disliked_ids)
     fresh = collect_fresh_temp_tracks(w_type, exclude_virtual_ids=excl, limit=req.limit, wait_sec=10.0)
     if fresh:
-        ids = ([req.seed_track_id] if (w_type == "track" and req.seed_track_id) else []) + [x["id"] for x in fresh]
+        ids = [x["id"] for x in fresh]
         return WaveResponse(mode=req.mode, label=lbl, track_ids=ids)
     conn = get_connection()
     cur = conn.cursor()

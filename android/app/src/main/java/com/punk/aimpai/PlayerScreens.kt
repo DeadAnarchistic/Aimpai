@@ -145,7 +145,7 @@ fun WaveTab(
 @Composable
 fun PlayerTab(
     currentTrack: LocalTrack?, isPlaying: Boolean, positionMs: Long, durationMs: Long,
-    shuffleEnabled: Boolean, repeatMode: Int, waveLabel: String?, isServerOnline: Boolean,
+    shuffleEnabled: Boolean, repeatMode: Int, waveLabel: String?, isServerOnline: Boolean, isLoadingAi: Boolean = false,
     onSeek: (Long) -> Unit, onToggleShuffle: () -> Unit, onToggleRepeat: () -> Unit,
     onPlayPause: () -> Unit, onPrev: () -> Unit, onNext: () -> Unit,
     onLike: () -> Unit, onDislike: () -> Unit,
@@ -179,7 +179,7 @@ fun PlayerTab(
             FilledIconButton(onClick = onPlayPause, modifier = Modifier.size(64.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = AccentYellow, contentColor = Color.Black)) {
                 Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Play", modifier = Modifier.size(36.dp))
             }
-            IconButton(onClick = onNext) { Icon(Icons.Default.SkipNext, "Next", modifier = Modifier.size(34.dp), tint = TextPrimary) }
+            IconButton(onClick = onNext, enabled = !isLoadingAi) { Icon(Icons.Default.SkipNext, "Next", modifier = Modifier.size(34.dp), tint = if (isLoadingAi) OfflineGray else TextPrimary) }
             IconButton(onClick = onToggleRepeat) {
                 Icon(if (repeatMode == 2) Icons.Default.RepeatOne else Icons.Default.Repeat, "Repeat", tint = if (repeatMode > 0) AccentYellow else TextSecondary)
             }

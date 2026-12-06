@@ -72,6 +72,8 @@ fun AimpMobileApp() {
     var sessionLikedIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var sessionDislikedIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var isLoadingAi by remember { mutableStateOf(false) }
+    var aiWaveSubMode by remember { mutableStateOf("general") }
+    var aiWaveSeedId by remember { mutableStateOf<Int?>(null) }
 
     var showSyncDialog by remember { mutableStateOf(false) }
     var localUrl by remember { mutableStateOf(prefs.getString("server_url", "http://192.168.3.20:8765") ?: "") }
@@ -135,8 +137,14 @@ fun AimpMobileApp() {
                 val byId = tracks.associateBy { it.id }
                 val q = ids.mapNotNull { byId[it] }
                 if (q.isNotEmpty()) {
-                    waveMode = "AI_SERVER"; waveLabel = lbl; waveHistory = emptyList(); waveRecentIds = emptySet()
-                    aiQueue = q.drop(1); playTrack(q.first())
+                    waveMode = "AI_SERVER"; waveLabel = lbl; aiWaveSubMode = mode; aiWaveSeedId = seed?.id
+                    if (mode == "track" && seed != null && currentTrack?.id == seed.id) {
+                        waveRecentIds = waveRecentIds + seed.id
+                        aiQueue = q
+                    } else {
+                        waveHistory = emptyList(); waveRecentIds = emptySet()
+                        aiQueue = q.drop(1); playTrack(q.first())
+                    }
                 } else startOfflineWave(seed)
             }.onFailure { startOfflineWave(seed) }
         }
@@ -148,8 +156,26 @@ fun AimpMobileApp() {
         if (adaptPositive && cur != null && waveMode.startsWith("OFFLINE")) {
             waveTargetVec = WaveEngine.blendPositive(waveTargetVec, cur.embedding, 0.22f)
         }
-        if (waveMode == "AI_SERVER" && aiQueue.isNotEmpty()) {
-            val nxt = aiQueue.first(); aiQueue = aiQueue.drop(1); playTrack(nxt); return
+        if (waveMode == "AI_SERVER") {
+            if (aiQueue.isNotEmpty()) {
+                val nxt = aiQueue.first(); aiQueue = aiQueue.drop(1); playTrack(nxt); return
+            }
+            val url = activeUrl ?: return
+            scope.launch {
+                isLoadingAi = true
+                val res = syncManager.fetchAiWave(url, syncToken, aiWaveSubMode, aiWaveSeedId, sessionLikedIds, sessionDislikedIds, waveRecentIds)
+                res.onSuccess { (_, ids) ->
+                    if (ids.any { id -> tracks.none { it.id == id } }) {
+                        syncManager.syncCatalogWithPc(url, syncToken) { }
+                        tracks = db.getAllTracks()
+                    }
+                    val byId = tracks.associateBy { it.id }
+                    val q = ids.mapNotNull { byId[it] }.filter { it.id !in waveRecentIds }
+                    if (q.isNotEmpty()) { aiQueue = q.drop(1); playTrack(q.first()) }
+                }
+                isLoadingAi = false
+            }
+            return
         }
         if (waveMode.startsWith("OFFLINE")) {
             val nxt = WaveEngine.pickNextTrack(waveTargetVec, tracks, db.getAllDisliked(), waveRecentIds, waveHistory.map { it.artist }, sessionDislikedIds)
@@ -247,7 +273,7 @@ fun AimpMobileApp() {
                             }
                             IconButton(onClick = { onDislike() }) { Icon(Icons.Default.ThumbDown, "Dislike", tint = TextSecondary) }
                             IconButton(onClick = { if (isPlaying) controller?.pause() else controller?.play() }) { Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Play", tint = AccentYellow) }
-                            IconButton(onClick = { playNext(false) }) { Icon(Icons.Default.SkipNext, "Next", tint = TextPrimary) }
+                            IconButton(onClick = { playNext(false) }, enabled = !isLoadingAi) { Icon(Icons.Default.SkipNext, "Next", tint = if (isLoadingAi) OfflineGray else TextPrimary) }
                         }
                     }
                 }
@@ -273,7 +299,7 @@ fun AimpMobileApp() {
                     { syncManager.enforceCacheLimit(0); tracks = db.getAllTracks() },
                     { startAiWave("general") }, { startOfflineWave(null) }, { waveMode = "NONE"; waveLabel = "Волна выключена"; aiQueue = emptyList() })
                 2 -> PlayerTab(currentTrack, isPlaying, positionMs, durationMs, shuffleEnabled, repeatMode,
-                    if (waveMode == "NONE") null else waveLabel, isServerOnline, { controller?.seekTo(it) },
+                    if (waveMode == "NONE") null else waveLabel, isServerOnline, isLoadingAi, { controller?.seekTo(it) },
                     { shuffleEnabled = !shuffleEnabled }, { repeatMode = (repeatMode + 1) % 3 },
                     { if (isPlaying) controller?.pause() else controller?.play() }, { playPrev() }, { playNext(false) },
                     { onLike() }, { onDislike() }, { currentTrack?.let { startOfflineWave(it) } }, { currentTrack?.let { startAiWave("track", it) } })
