@@ -37,12 +37,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(
-                colorScheme = darkColorScheme(
-                    background = BgDark, surface = CardDark, primary = AccentYellow,
-                    onPrimary = Color.Black, onBackground = TextPrimary, onSurface = TextPrimary
-                )
-            ) { AimpMobileApp() }
+            MaterialTheme(colorScheme = darkColorScheme(background = BgDark, surface = CardDark, primary = AccentYellow, onPrimary = Color.Black, onBackground = TextPrimary, onSurface = TextPrimary)) {
+                AimpMobileApp()
+            }
         }
     }
 }
@@ -58,6 +55,7 @@ fun AimpMobileApp() {
     var tracks by remember { mutableStateOf(db.getAllTracks()) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
+    var onlyDownloaded by remember { mutableStateOf(false) }
     var currentTrack by remember { mutableStateOf<LocalTrack?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
     var positionMs by remember { mutableLongStateOf(0L) }
@@ -76,34 +74,46 @@ fun AimpMobileApp() {
     var isLoadingAi by remember { mutableStateOf(false) }
 
     var showSyncDialog by remember { mutableStateOf(false) }
-    var serverUrl by remember { mutableStateOf(prefs.getString("server_url", "http://192.168.3.20:8765") ?: "") }
+    var localUrl by remember { mutableStateOf(prefs.getString("server_url", "http://192.168.3.20:8765") ?: "") }
+    var remoteUrl by remember { mutableStateOf(prefs.getString("remote_url", "") ?: "") }
     var syncToken by remember { mutableStateOf(prefs.getString("sync_token", "aimpai_local_secret_2026") ?: "") }
-    var isServerOnline by remember { mutableStateOf(false) }
+    var maxCacheMb by remember { mutableIntStateOf(prefs.getInt("max_cache_mb", 1500)) }
+    var activeUrl by remember { mutableStateOf<String?>(null) }
     var isSyncing by remember { mutableStateOf(false) }
     var syncStatus by remember { mutableStateOf("") }
     var controller by remember { mutableStateOf<MediaController?>(null) }
 
-    LaunchedEffect(serverUrl) {
+    val isServerOnline = activeUrl != null
+
+    LaunchedEffect(localUrl, remoteUrl) {
         while (true) {
-            isServerOnline = syncManager.checkServerOnline(serverUrl)
+            activeUrl = syncManager.resolveActiveUrl(localUrl, remoteUrl)
             delay(8000L)
         }
     }
 
-    fun playTrack(cand: LocalTrack, pushHistory: Boolean = true) {
+    fun startPlaybackFile(cand: LocalTrack, path: String, pushHistory: Boolean) {
         val ctrl = controller ?: return
-        val file = File(cand.localPath)
-        if (!file.exists()) return
-        val item = MediaItem.Builder().setUri(Uri.fromFile(file))
+        val item = MediaItem.Builder().setUri(Uri.fromFile(File(path)))
             .setMediaMetadata(MediaMetadata.Builder().setTitle(cand.title).setArtist(cand.artist).build()).build()
         ctrl.setMediaItem(item); ctrl.prepare(); ctrl.play()
-        currentTrack = cand
+        db.touchTrack(cand.id); tracks = db.getAllTracks()
+        currentTrack = tracks.find { it.id == cand.id } ?: cand
         waveRecentIds = waveRecentIds + cand.id
         if (pushHistory && waveHistory.lastOrNull()?.id != cand.id) waveHistory = waveHistory + cand
     }
 
+    fun playTrack(cand: LocalTrack, pushHistory: Boolean = true) {
+        if (cand.isDownloaded) { startPlaybackFile(cand, cand.localPath, pushHistory); return }
+        val url = activeUrl ?: return
+        scope.launch {
+            val savedPath = syncManager.downloadTrackToCache(url, syncToken, cand, pin = false, maxCacheMb = maxCacheMb)
+            if (savedPath != null) startPlaybackFile(cand, savedPath, pushHistory)
+        }
+    }
+
     fun startOfflineWave(cand: LocalTrack?) {
-        val start = cand ?: tracks.filter { File(it.localPath).exists() }.randomOrNull() ?: return
+        val start = cand?.takeIf { it.isDownloaded } ?: tracks.filter { it.isDownloaded }.randomOrNull() ?: return
         waveMode = if (cand != null) "OFFLINE_TRACK" else "OFFLINE_GENERAL"
         waveLabel = if (cand != null) "Офлайн волна: ${cand.artist} - ${cand.title}" else "Офлайн волна по вкусу"
         waveTargetVec = start.embedding?.let { WaveEngine.normalize(it) }
@@ -112,14 +122,14 @@ fun AimpMobileApp() {
     }
 
     fun startAiWave(mode: String, seed: LocalTrack? = null) {
-        if (!isServerOnline) { startOfflineWave(seed); return }
+        val url = activeUrl ?: run { startOfflineWave(seed); return }
         scope.launch {
             isLoadingAi = true
-            val res = syncManager.fetchAiWave(serverUrl, syncToken, mode, seed?.id, sessionLikedIds, sessionDislikedIds, waveRecentIds)
+            val res = syncManager.fetchAiWave(url, syncToken, mode, seed?.id, sessionLikedIds, sessionDislikedIds, waveRecentIds)
             isLoadingAi = false
             res.onSuccess { (lbl, ids) ->
                 val byId = tracks.associateBy { it.id }
-                val q = ids.mapNotNull { byId[it] }.filter { File(it.localPath).exists() }
+                val q = ids.mapNotNull { byId[it] }
                 if (q.isNotEmpty()) {
                     waveMode = "AI_SERVER"; waveLabel = lbl; waveHistory = emptyList(); waveRecentIds = emptySet()
                     aiQueue = q.drop(1); playTrack(q.first())
@@ -141,11 +151,12 @@ fun AimpMobileApp() {
             val nxt = WaveEngine.pickNextTrack(waveTargetVec, tracks, db.getAllDisliked(), waveRecentIds, waveHistory.map { it.artist }, sessionDislikedIds)
             if (nxt != null) { playTrack(nxt); return }
         }
-        if (tracks.isEmpty()) return
-        if (shuffleEnabled) { playTrack(tracks.random()); return }
-        val idx = tracks.indexOfFirst { it.id == cur?.id }
-        val nextIdx = if (idx >= 0 && idx + 1 < tracks.size) idx + 1 else if (repeatMode == 1) 0 else -1
-        if (nextIdx >= 0) playTrack(tracks[nextIdx])
+        val pool = if (isServerOnline) tracks else tracks.filter { it.isDownloaded }
+        if (pool.isEmpty()) return
+        if (shuffleEnabled) { playTrack(pool.random()); return }
+        val idx = pool.indexOfFirst { it.id == cur?.id }
+        val nextIdx = if (idx >= 0 && idx + 1 < pool.size) idx + 1 else if (repeatMode == 1) 0 else -1
+        if (nextIdx >= 0) playTrack(pool[nextIdx])
     }
 
     fun playPrev() {
@@ -153,16 +164,27 @@ fun AimpMobileApp() {
         if (waveHistory.size > 1) {
             val prev = waveHistory[waveHistory.size - 2]; waveHistory = waveHistory.dropLast(1); playTrack(prev, false); return
         }
-        val idx = tracks.indexOfFirst { it.id == currentTrack?.id }
-        if (idx > 0) playTrack(tracks[idx - 1], false)
+        val pool = if (isServerOnline) tracks else tracks.filter { it.isDownloaded }
+        val idx = pool.indexOfFirst { it.id == currentTrack?.id }
+        if (idx > 0) playTrack(pool[idx - 1], false)
     }
 
     fun onLike() {
         val t = currentTrack ?: return
-        db.adjustTrackWeight(t.id, 0.35f); tracks = db.getAllTracks()
+        db.adjustTrackWeight(t.id, 0.35f, pinOnLike = true); tracks = db.getAllTracks()
+        currentTrack = tracks.find { it.id == t.id }
         sessionLikedIds = sessionLikedIds + t.id; sessionDislikedIds = sessionDislikedIds - t.id
         waveTargetVec = WaveEngine.blendPositive(waveTargetVec, t.embedding, 0.35f)
-        if (isServerOnline) scope.launch { syncManager.sendFeedback(serverUrl, syncToken, t.id, "like") }
+        val url = activeUrl
+        if (url != null) {
+            scope.launch {
+                syncManager.sendFeedback(url, syncToken, t.id, "like")
+                if (!t.isDownloaded) {
+                    syncManager.downloadTrackToCache(url, syncToken, t, pin = true, maxCacheMb = maxCacheMb)
+                    tracks = db.getAllTracks(); currentTrack = tracks.find { it.id == t.id }
+                }
+            }
+        }
     }
 
     fun onDislike() {
@@ -171,7 +193,7 @@ fun AimpMobileApp() {
         sessionDislikedIds = sessionDislikedIds + t.id; sessionLikedIds = sessionLikedIds - t.id
         waveTargetVec = WaveEngine.repelNegative(waveTargetVec, t.embedding, 0.32f)
         aiQueue = aiQueue.filter { it.id != t.id }
-        if (isServerOnline) scope.launch { syncManager.sendFeedback(serverUrl, syncToken, t.id, "dislike") }
+        activeUrl?.let { url -> scope.launch { syncManager.sendFeedback(url, syncToken, t.id, "dislike") } }
         playNext(false)
     }
 
@@ -187,24 +209,18 @@ fun AimpMobileApp() {
                     else if (state == Player.STATE_ENDED) playNext(true)
                 }
             })
-        }, MoreExecutors.directExecutor())
-        onDispose { MediaController.releaseFuture(future) }
+        }, MoreExecutors.directExecutor()); onDispose { MediaController.releaseFuture(future) }
     }
 
     LaunchedEffect(isPlaying) {
-        while (isPlaying) {
-            positionMs = controller?.currentPosition ?: 0L
-            durationMs = (controller?.duration ?: 0L).coerceAtLeast(0L)
-            delay(400L)
-        }
+        while (isPlaying) { positionMs = controller?.currentPosition ?: 0L; durationMs = (controller?.duration ?: 0L).coerceAtLeast(0L); delay(400L) }
     }
+
+    val (cacheMb, pinnedMb) = remember(tracks) { syncManager.getCacheStatsMb() }
 
     Scaffold(
         topBar = {
-            Row(
-                Modifier.fillMaxWidth().background(BgDark).padding(horizontal = 14.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
-            ) {
+            Row(Modifier.fillMaxWidth().background(BgDark).padding(horizontal = 14.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column {
                     Text("AimpAI (${tracks.size})", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = AccentYellow)
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -226,9 +242,7 @@ fun AimpMobileApp() {
                                 Text(currentTrack!!.artist, fontSize = 12.sp, color = TextSecondary, maxLines = 1)
                             }
                             IconButton(onClick = { onDislike() }) { Icon(Icons.Default.ThumbDown, "Dislike", tint = TextSecondary) }
-                            IconButton(onClick = { if (isPlaying) controller?.pause() else controller?.play() }) {
-                                Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Play", tint = AccentYellow)
-                            }
+                            IconButton(onClick = { if (isPlaying) controller?.pause() else controller?.play() }) { Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Play", tint = AccentYellow) }
                             IconButton(onClick = { playNext(false) }) { Icon(Icons.Default.SkipNext, "Next", tint = TextPrimary) }
                         }
                     }
@@ -243,15 +257,22 @@ fun AimpMobileApp() {
     ) { pad ->
         Box(Modifier.fillMaxSize().background(BgDark).padding(pad)) {
             when (selectedTab) {
-                0 -> TracksTab(tracks, searchQuery, { searchQuery = it }, currentTrack, isServerOnline,
-                    { waveMode = "NONE"; playTrack(it) }, { startOfflineWave(it) }, { startAiWave("track", it) })
-                1 -> WaveTab(waveMode, waveLabel, isServerOnline, isLoadingAi, aiQueue,
-                    { startAiWave("general") }, { startOfflineWave(null) },
-                    { waveMode = "NONE"; waveLabel = "Волна выключена"; aiQueue = emptyList() })
+                0 -> TracksTab(tracks, searchQuery, { searchQuery = it }, onlyDownloaded, { onlyDownloaded = it }, currentTrack, isServerOnline,
+                    { waveMode = "NONE"; playTrack(it) }, { startOfflineWave(it) }, { startAiWave("track", it) },
+                    { tr -> scope.launch {
+                        if (tr.isDownloaded) db.removeLocalFileOnly(tr.id)
+                        else activeUrl?.let { syncManager.downloadTrackToCache(it, syncToken, tr, pin = true, maxCacheMb = maxCacheMb) }
+                        tracks = db.getAllTracks()
+                    } })
+                1 -> WaveTab(waveMode, waveLabel, isServerOnline, isLoadingAi, aiQueue, cacheMb, pinnedMb, maxCacheMb,
+                    { mb -> maxCacheMb = mb; prefs.edit().putInt("max_cache_mb", mb).apply(); syncManager.enforceCacheLimit(mb); tracks = db.getAllTracks() },
+                    { syncManager.enforceCacheLimit(0); tracks = db.getAllTracks() },
+                    { startAiWave("general") }, { startOfflineWave(null) }, { waveMode = "NONE"; waveLabel = "Волна выключена"; aiQueue = emptyList() })
                 2 -> PlayerTab(currentTrack, isPlaying, positionMs, durationMs, shuffleEnabled, repeatMode,
-                    if (waveMode == "NONE") null else waveLabel, { controller?.seekTo(it) },
+                    if (waveMode == "NONE") null else waveLabel, isServerOnline, { controller?.seekTo(it) },
                     { shuffleEnabled = !shuffleEnabled }, { repeatMode = (repeatMode + 1) % 3 },
-                    { if (isPlaying) controller?.pause() else controller?.play() }, { playPrev() }, { playNext(false) }, { onLike() }, { onDislike() })
+                    { if (isPlaying) controller?.pause() else controller?.play() }, { playPrev() }, { playNext(false) },
+                    { onLike() }, { onDislike() }, { currentTrack?.let { startOfflineWave(it) } }, { currentTrack?.let { startAiWave("track", it) } })
             }
         }
     }
@@ -259,26 +280,26 @@ fun AimpMobileApp() {
     if (showSyncDialog) {
         AlertDialog(
             onDismissRequest = { if (!isSyncing) showSyncDialog = false },
-            title = { Text("Синхронизация с ПК", color = AccentYellow) },
+            title = { Text("Подключение и каталог", color = AccentYellow) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = serverUrl, onValueChange = { serverUrl = it }, label = { Text("Адрес ПК") }, singleLine = true)
+                    OutlinedTextField(value = localUrl, onValueChange = { localUrl = it }, label = { Text("Локальный Wi-Fi") }, singleLine = true)
+                    OutlinedTextField(value = remoteUrl, onValueChange = { remoteUrl = it }, label = { Text("Внешний адрес (туннель)") }, singleLine = true)
                     OutlinedTextField(value = syncToken, onValueChange = { syncToken = it }, label = { Text("Токен") }, singleLine = true)
                     if (syncStatus.isNotEmpty()) Text(syncStatus, fontSize = 12.sp, color = AccentYellow)
                 }
             },
             confirmButton = {
                 Button(enabled = !isSyncing, onClick = {
-                    prefs.edit().putString("server_url", serverUrl).putString("sync_token", syncToken).apply()
+                    prefs.edit().putString("server_url", localUrl).putString("remote_url", remoteUrl).putString("sync_token", syncToken).apply()
                     scope.launch {
                         isSyncing = true
-                        val res = syncManager.syncWithPc(serverUrl, syncToken) { syncStatus = it }
-                        syncStatus = res.getOrElse { "Ошибка: ${it.message}" }
-                        tracks = db.getAllTracks()
-                        isServerOnline = syncManager.checkServerOnline(serverUrl)
-                        isSyncing = false
+                        val url = syncManager.resolveActiveUrl(localUrl, remoteUrl)
+                        activeUrl = url
+                        syncStatus = if (url == null) "Сервер недоступен" else syncManager.syncCatalogWithPc(url, syncToken) { syncStatus = it }.getOrElse { "Ошибка: ${it.message}" }
+                        tracks = db.getAllTracks(); isSyncing = false
                     }
-                }) { Text("Обновить") }
+                }) { Text("Синхронизировать") }
             },
             dismissButton = { TextButton(enabled = !isSyncing, onClick = { showSyncDialog = false }) { Text("Закрыть") } }
         )

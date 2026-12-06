@@ -49,7 +49,7 @@ object WaveEngine {
         sessionDislikedIds: Set<Int>
     ): LocalTrack? {
         val candidates = allTracks.filter {
-            it.id !in recentIds && it.id !in sessionDislikedIds && File(it.localPath).exists()
+            it.id !in recentIds && it.id !in sessionDislikedIds && it.isDownloaded
         }
         if (candidates.isEmpty()) return null
         if (targetVec == null) return candidates.random()
