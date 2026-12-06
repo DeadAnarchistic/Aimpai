@@ -329,7 +329,7 @@ LOVE_KEYWORDS = (
 
 def _sanitize_prompt_text(val: str) -> str:
     clean = re.sub(r"[\r\n\x00-\x1f]+", " ", str(val or ""))
-    clean = re.sub(r"[`"\{\}]", "", clean)
+    clean = clean.replace("`", "").replace('"', "").replace("{", "").replace("}", "")
     return clean.strip()[:90]
 
 
