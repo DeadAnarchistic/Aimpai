@@ -128,6 +128,10 @@ fun AimpMobileApp() {
             val res = syncManager.fetchAiWave(url, syncToken, mode, seed?.id, sessionLikedIds, sessionDislikedIds, waveRecentIds)
             isLoadingAi = false
             res.onSuccess { (lbl, ids) ->
+                if (ids.any { id -> tracks.none { it.id == id } }) {
+                    syncManager.syncCatalogWithPc(url, syncToken) { }
+                    tracks = db.getAllTracks()
+                }
                 val byId = tracks.associateBy { it.id }
                 val q = ids.mapNotNull { byId[it] }
                 if (q.isNotEmpty()) {

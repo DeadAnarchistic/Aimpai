@@ -9,13 +9,15 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from aimpai.db import HDD_MUSIC_DIR, get_connection
+from aimpai.db import HDD_MUSIC_DIR, TEMP_CACHE_DIR, get_connection
+from aimpai.ai_wave_bridge import TEMP_ID_OFFSET, trigger_pc_wave, collect_fresh_temp_tracks, promote_temp_track_to_library
 
 app = FastAPI(title="AimpAI Sync Server", version="1.0.0")
 
 # Токен безопасности (можно задать через переменную окружения AIMPAI_SYNC_TOKEN)
 SYNC_TOKEN = os.environ.get("AIMPAI_SYNC_TOKEN", "aimpai_local_secret_2026")
 RESOLVED_MUSIC_DIR = HDD_MUSIC_DIR.resolve()
+RESOLVED_TEMP_DIR = TEMP_CACHE_DIR.resolve()
 
 
 def verify_token(x_sync_token: Optional[str] = Header(None)):
@@ -55,7 +57,7 @@ def _encode_blob(blob: Optional[bytes]) -> Optional[str]:
 def _is_safe_audio_path(file_path: Path) -> bool:
     try:
         resolved = file_path.resolve()
-        return resolved.is_file() and resolved.is_relative_to(RESOLVED_MUSIC_DIR)
+        return resolved.is_file() and (resolved.is_relative_to(RESOLVED_MUSIC_DIR) or resolved.is_relative_to(RESOLVED_TEMP_DIR))
     except Exception:
         return False
 
@@ -97,6 +99,16 @@ def get_sync_manifest():
                 embedding_b64=_encode_blob(emb_blob),
             )
         )
+
+
+    cur.execute("SELECT id, artist, title, file_path, similarity_score FROM temp_tracks ORDER BY id DESC LIMIT 60")
+    for tid, artist, title, fpath_str, score in cur.fetchall():
+        p = Path(fpath_str) if fpath_str else None
+        if p and _is_safe_audio_path(p):
+            tracks.append(TrackSyncItem(
+                id=TEMP_ID_OFFSET + tid, artist=artist or "AI Wave", title=title or p.stem,
+                file_name=p.name, file_size=p.stat().st_size, taste_weight=float(score or 0.9), play_count=0, embedding_b64=None
+            ))
 
     cur.execute("SELECT artist, title, embedding FROM disliked_tracks")
     disliked_rows = cur.fetchall()
@@ -168,6 +180,10 @@ class FeedbackRequest(BaseModel):
 def post_feedback(req: FeedbackRequest):
     conn = get_connection()
     cur = conn.cursor()
+    if req.action == "like" and req.track_id >= TEMP_ID_OFFSET:
+        conn.close()
+        promote_temp_track_to_library(req.track_id)
+        return {"status": "promoted"}
     if req.action == "like":
         cur.execute("UPDATE main_library SET taste_weight = MIN(3.0, COALESCE(taste_weight, 1.0) + 0.35) WHERE id = ?", (req.track_id,))
     elif req.action == "dislike":
@@ -178,6 +194,12 @@ def post_feedback(req: FeedbackRequest):
 
 @app.post("/api/wave/recommend", response_model=WaveResponse, dependencies=[Depends(verify_token)])
 def build_ai_wave(req: WaveRequest):
+    w_type = "track" if req.mode == "track" else "general"
+    lbl = trigger_pc_wave(w_type, req.seed_track_id)
+    fresh = collect_fresh_temp_tracks(w_type, limit=req.limit, wait_sec=12.0)
+    if fresh:
+        ids = ([req.seed_track_id] if (w_type == "track" and req.seed_track_id) else []) + [x["id"] for x in fresh]
+        return WaveResponse(mode=req.mode, label=lbl, track_ids=ids)
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("SELECT id, artist, title, taste_weight, embedding FROM main_library WHERE status = 'downloaded' AND file_path IS NOT NULL")
