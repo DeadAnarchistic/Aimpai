@@ -125,28 +125,27 @@ fun AimpMobileApp() {
 
     fun startAiWave(mode: String, seed: LocalTrack? = null) {
         val url = activeUrl ?: run { startOfflineWave(seed); return }
+        waveMode = "AI_SERVER"; aiWaveSubMode = mode; aiWaveSeedId = seed?.id
+        waveLabel = if (seed != null) "ИИ-волна: ${seed.artist} — ${seed.title}" else "Моя ИИ-волна"
+        waveHistory = emptyList(); waveRecentIds = if (seed != null) setOf(seed.id) else emptySet(); aiQueue = emptyList()
+        if (seed != null && currentTrack?.id != seed.id) playTrack(seed)
         scope.launch {
             isLoadingAi = true
-            val res = syncManager.fetchAiWave(url, syncToken, mode, seed?.id, sessionLikedIds, sessionDislikedIds, waveRecentIds)
+            val res = syncManager.fetchAiWave(url, syncToken, mode, seed?.id, sessionLikedIds, sessionDislikedIds, emptySet())
             isLoadingAi = false
             res.onSuccess { (lbl, ids) ->
+                waveLabel = lbl
                 if (ids.any { id -> tracks.none { it.id == id } }) {
                     syncManager.syncCatalogWithPc(url, syncToken) { }
                     tracks = db.getAllTracks()
                 }
                 val byId = tracks.associateBy { it.id }
-                val q = ids.mapNotNull { byId[it] }
+                val q = ids.mapNotNull { byId[it] }.filter { it.id != seed?.id }
                 if (q.isNotEmpty()) {
-                    waveMode = "AI_SERVER"; waveLabel = lbl; aiWaveSubMode = mode; aiWaveSeedId = seed?.id
-                    if (mode == "track" && seed != null && currentTrack?.id == seed.id) {
-                        waveRecentIds = waveRecentIds + seed.id
-                        aiQueue = q
-                    } else {
-                        waveHistory = emptyList(); waveRecentIds = emptySet()
-                        aiQueue = q.drop(1); playTrack(q.first())
-                    }
-                } else startOfflineWave(seed)
-            }.onFailure { startOfflineWave(seed) }
+                    if (seed != null) aiQueue = q
+                    else { aiQueue = q.drop(1); playTrack(q.first()) }
+                }
+            }
         }
     }
 

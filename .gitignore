@@ -12,3 +12,4 @@ android/local.properties
 android/.idea/
 *.apk
 *.aab
+.aider*
