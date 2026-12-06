@@ -131,6 +131,13 @@ def get_sync_manifest():
 
 @app.get("/api/sync/track/{track_id}", dependencies=[Depends(verify_token)])
 def download_track(track_id: int):
+    if track_id >= TEMP_ID_OFFSET:
+        conn = get_connection()
+        row = conn.execute("SELECT file_path FROM temp_tracks WHERE id = ?", (track_id - TEMP_ID_OFFSET,)).fetchone()
+        conn.close()
+        if not row or not row[0] or not _is_safe_audio_path(Path(row[0])):
+            raise HTTPException(status_code=404, detail="Temp track not found")
+        return FileResponse(path=Path(row[0]), media_type="audio/mpeg", filename=Path(row[0]).name)
     """Отдает MP3-файл трека по его ID в main_library."""
     conn = get_connection()
     cur = conn.cursor()
@@ -196,7 +203,8 @@ def post_feedback(req: FeedbackRequest):
 def build_ai_wave(req: WaveRequest):
     w_type = "track" if req.mode == "track" else "general"
     lbl = trigger_pc_wave(w_type, req.seed_track_id)
-    fresh = collect_fresh_temp_tracks(w_type, limit=req.limit, wait_sec=12.0)
+    excl = set(req.recent_ids) | set(req.disliked_ids)
+    fresh = collect_fresh_temp_tracks(w_type, exclude_virtual_ids=excl, limit=req.limit, wait_sec=10.0)
     if fresh:
         ids = ([req.seed_track_id] if (w_type == "track" and req.seed_track_id) else []) + [x["id"] for x in fresh]
         return WaveResponse(mode=req.mode, label=lbl, track_ids=ids)

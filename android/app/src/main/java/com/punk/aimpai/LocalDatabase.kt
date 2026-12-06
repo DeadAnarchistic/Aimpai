@@ -111,4 +111,6 @@ class LocalDatabase(context: Context) : SQLiteOpenHelper(context, "aimpai_mobile
         }
         return list
     }
+
+    fun deleteTrackById(id: Int) { writableDatabase.delete("tracks", "id = ?", arrayOf(id.toString())) }
 }

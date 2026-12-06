@@ -51,6 +51,7 @@ class SyncManager(private val context: Context, private val db: LocalDatabase) {
             }
             db.replaceDislikedTracks(disList)
 
+            db.writableDatabase.execSQL("DELETE FROM tracks WHERE id >= 1000000 AND local_path = ''")
             for (i in 0 until tracksArr.length()) {
                 val o = tracksArr.getJSONObject(i)
                 db.upsertMetadata(

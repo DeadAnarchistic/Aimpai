@@ -108,7 +108,7 @@ fun AimpMobileApp() {
         val url = activeUrl ?: return
         scope.launch {
             val savedPath = syncManager.downloadTrackToCache(url, syncToken, cand, pin = false, maxCacheMb = maxCacheMb)
-            if (savedPath != null) startPlaybackFile(cand, savedPath, pushHistory)
+            if (savedPath != null) startPlaybackFile(cand, savedPath, pushHistory) else { db.deleteTrackById(cand.id); tracks = db.getAllTracks(); if (aiQueue.isNotEmpty()) { val nxt = aiQueue.first(); aiQueue = aiQueue.drop(1); playTrack(nxt) } }
         }
     }
 
