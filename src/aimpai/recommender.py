@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import re
@@ -261,12 +262,18 @@ def ask_gemma_similar_artists(seed_artist: str, seed_title: str, genre_hint: str
         data = json.loads(resp.get("message", {}).get("content") or "{}")
         artists = [str(a).strip() for a in data.get("artists", []) if str(a).strip()]
         random.shuffle(artists)
-        for art in artists[:6]:
-            if _is_classic_ru_rock_artist(art) and not _is_classic_ru_rock_artist(seed_artist):
-                continue
-            real_tracks = [t for t in get_artist_top_tracks(art, limit=4) if _matches_seed_language(seed_is_ru, t["artist"], t["title"])]
-            if real_tracks:
-                tracks.append(random.choice(real_tracks))
+        valid_arts = [
+            a for a in artists[:6]
+            if not (_is_classic_ru_rock_artist(a) and not _is_classic_ru_rock_artist(seed_artist))
+        ]
+        def _fetch_one_art(art_name: str):
+            rts = [t for t in get_artist_top_tracks(art_name, limit=4) if _matches_seed_language(seed_is_ru, t["artist"], t["title"])]
+            return random.choice(rts) if rts else None
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            for res in pool.map(_fetch_one_art, valid_arts):
+                if res:
+                    tracks.append(res)
     except Exception as e:
         print(f"[AI-Wave] Ошибка подбора артистов Gemma: {e}", flush=True)
     return tracks
@@ -465,7 +472,7 @@ def main():
                 ytm_cands = [
                     c for c in get_ytm_radio_candidates(radio_art, radio_tit, limit=25)
                     if _norm_key(c["artist"], c["title"]) not in SEEN_CANDIDATES
-                ][:6]
+                ][:4]
 
                 audio_hint = ""
                 if target_vec is not None:

@@ -124,7 +124,7 @@ fun AimpMobileApp() {
     fun prefetchQueueHead(queueSnapshot: List<LocalTrack>) {
         val url = activeUrl ?: return
         val curId = currentTrack?.id
-        val toPrefetch = queueSnapshot.filter { it.id != curId && !it.isDownloaded }.take(2)
+        val toPrefetch = queueSnapshot.filter { it.id != curId && !it.isDownloaded }.take(4)
         if (toPrefetch.isEmpty()) return
         prefetchJob?.cancel()
         prefetchJob = scope.launch {
@@ -141,7 +141,7 @@ fun AimpMobileApp() {
     }
 
     fun refillAiQueueIfNeeded(currentQueue: List<LocalTrack>) {
-        if (waveMode != "AI_SERVER" || isFetchingMoreQueue || currentQueue.size > 6) return
+        if (waveMode != "AI_SERVER" || isFetchingMoreQueue || currentQueue.size > 8) return
         val url = activeUrl ?: return
         scope.launch {
             isFetchingMoreQueue = true
@@ -304,6 +304,7 @@ fun AimpMobileApp() {
     fun onDislike() {
         val t = currentTrack ?: return
         if (t.isPinned) return
+        controller?.pause()
         db.adjustTrackWeight(t.id, -0.35f); tracks = db.getAllTracks()
         sessionDislikedIds = sessionDislikedIds + t.id; sessionLikedIds = sessionLikedIds - t.id
         waveTargetVec = WaveEngine.repelNegative(waveTargetVec, t.embedding, 0.32f)
