@@ -1,0 +1,83 @@
+package com.punk.aimpai
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.sqrt
+
+object OfflinePlaylistEngine {
+    private val VIBE_POOLS = listOf(
+        listOf("Ночной эфир" to "Меланхолия и глубокие частоты", "Тлеющий неон" to "Поздний час и приглушённый свет", "Ржавый горизонт" to "Спокойная волна на краю диапазона"),
+        listOf("Перегруз и драйв" to "Энергия, ритм и плотный звук", "Искры в проводах" to "Высокое напряжение и резкий темп", "Пульс сектора" to "Гаражный напор и тяжёлые риффы"),
+        listOf("Пепельная частота" to "Особый срез твоей фонотеки", "Сигнал из бункера" to "Редкие грани твоей коллекции", "Помехи в эфире" to "Неочевидные связи между треками")
+    )
+
+    fun recordPlay(context: Context, db: LocalDatabase, trackId: Int) {
+        db.writableDatabase.execSQL("UPDATE tracks SET play_count = play_count + 1, last_accessed = ? WHERE id = ?", arrayOf(System.currentTimeMillis(), trackId))
+        if (trackId < 1_000_000) {
+            val prefs = context.getSharedPreferences("aimpai_prefs", Context.MODE_PRIVATE)
+            val set = (prefs.getString("pending_plays", "") ?: "").split(",").filter { it.isNotBlank() }.toMutableList()
+            set.add(trackId.toString())
+            prefs.edit().putString("pending_plays", set.takeLast(100).joinToString(",")).apply()
+        }
+    }
+
+    fun popPendingPlays(context: Context): List<Int> {
+        val prefs = context.getSharedPreferences("aimpai_prefs", Context.MODE_PRIVATE)
+        val ids = (prefs.getString("pending_plays", "") ?: "").split(",").mapNotNull { it.toIntOrNull() }
+        prefs.edit().remove("pending_plays").apply()
+        return ids
+    }
+
+    fun saveCachedPlaylists(context: Context, list: List<DailyPlaylistUi>) {
+        val arr = JSONArray()
+        list.forEach { p ->
+            arr.put(JSONObject().apply {
+                put("slug", p.slug); put("title", p.title); put("subtitle", p.subtitle); put("updatedAt", p.updatedAt)
+                put("ids", JSONArray(p.tracks.map { it.id }))
+            })
+        }
+        context.getSharedPreferences("aimpai_prefs", Context.MODE_PRIVATE).edit().putString("cached_playlists_json", arr.toString()).apply()
+    }
+
+    fun loadOrGenerateOffline(context: Context, allTracks: List<LocalTrack>, forceNew: Boolean = false): List<DailyPlaylistUi> {
+        val byId = allTracks.associateBy { it.id }
+        if (!forceNew) {
+            val raw = context.getSharedPreferences("aimpai_prefs", Context.MODE_PRIVATE).getString("cached_playlists_json", null)
+            if (!raw.isNullOrEmpty()) {
+                try {
+                    val arr = JSONArray(raw)
+                    val loaded = (0 until arr.length()).mapNotNull { i ->
+                        val o = arr.getJSONObject(i)
+                        val idsArr = o.getJSONArray("ids")
+                        val trs = (0 until idsArr.length()).mapNotNull { j -> byId[idsArr.getInt(j)] }
+                        if (trs.isEmpty()) null else DailyPlaylistUi(o.getString("slug"), o.getString("title"), o.getString("subtitle"), o.optString("updatedAt", "Офлайн"), trs)
+                    }
+                    if (loaded.isNotEmpty()) return loaded
+                } catch (_: Exception) {}
+            }
+        }
+        val pool = allTracks.filter { it.isPinned && it.isDownloaded }.ifEmpty { allTracks.filter { it.isPinned } }
+        if (pool.isEmpty()) return emptyList()
+
+        val dailyTracks = pool.sortedByDescending { it.playCount * 0.4f + it.tasteWeight + (0..10).random() * 0.08f }.take(16)
+        val result = mutableListOf(DailyPlaylistUi("daily", "Плейлист дня", "На основе твоих недавних прослушиваний", "Локально", dailyTracks))
+
+        val anchors = pool.filter { it.embedding != null }.shuffled().take(3)
+        anchors.forEachIndexed { idx, anchor ->
+            val (title, sub) = VIBE_POOLS[idx % VIBE_POOLS.size].random()
+            val similar = pool.sortedByDescending { tr -> cosine(anchor.embedding, tr.embedding) + (0..10).random() * 0.03f }.take(15)
+            result.add(DailyPlaylistUi("vibe_$idx", title, sub, "Локально", similar))
+        }
+        saveCachedPlaylists(context, result)
+        return result
+    }
+
+    private fun cosine(a: FloatArray?, b: FloatArray?): Float {
+        if (a == null || b == null || a.size != b.size) return 0f
+        var dot = 0f; var na = 0f; var nb = 0f
+        for (i in a.indices) { dot += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i] }
+        val denom = sqrt(na) * sqrt(nb)
+        return if (denom > 1e-6f) dot / denom else 0f
+    }
+}

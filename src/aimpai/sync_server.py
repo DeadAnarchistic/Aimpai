@@ -486,7 +486,18 @@ def get_daily_playlists():
     return {"playlists": out}
 
 
+class RebuildRequest(BaseModel):
+    played_ids: list[int] = []
+
+
 @app.post("/api/playlists/rebuild", dependencies=[Depends(verify_token)])
-def force_rebuild_daily_playlists():
+def force_rebuild_daily_playlists(req: RebuildRequest = RebuildRequest()):
+    if req.played_ids:
+        conn = get_connection()
+        for tid in req.played_ids:
+            if tid < TEMP_ID_OFFSET:
+                conn.execute("UPDATE main_library SET play_count = COALESCE(play_count, 0) + 1 WHERE id = ?", (tid,))
+        conn.commit()
+        conn.close()
     rebuild_daily_playlists()
     return {"status": "ok"}

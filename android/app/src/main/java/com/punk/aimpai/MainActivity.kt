@@ -37,8 +37,8 @@ import java.io.File
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.navigationBarColor = android.graphics.Color.parseColor("#111214")
-        window.statusBarColor = android.graphics.Color.parseColor("#111214")
+        window.navigationBarColor = android.graphics.Color.parseColor("#121316")
+        window.statusBarColor = android.graphics.Color.parseColor("#121316")
         setContent {
             AshPlayerTheme {
                 AimpMobileApp()
@@ -87,7 +87,7 @@ fun AimpMobileApp() {
     var syncToken by remember { mutableStateOf(prefs.getString("sync_token", "aimpai_local_secret_2026") ?: "") }
     var maxCacheMb by remember { mutableIntStateOf(prefs.getInt("max_cache_mb", 1500)) }
     var audioQuality by remember { mutableStateOf(prefs.getString("audio_quality", "high") ?: "high") }
-    var dailyPlaylists by remember { mutableStateOf<List<DailyPlaylistUi>>(emptyList()) }
+    var dailyPlaylists by remember { mutableStateOf(OfflinePlaylistEngine.loadOrGenerateOffline(context, tracks)) }
     var isLoadingPlaylists by remember { mutableStateOf(false) }
     var activeUrl by remember { mutableStateOf<String?>(null) }
     var isEngineRunning by remember { mutableStateOf(false) }
@@ -234,6 +234,19 @@ fun AimpMobileApp() {
         }
         if (repeatMode == 2 && cur != null) { playTrack(cur, false); return }
         if (adaptPositive && cur != null && waveMode.startsWith("OFFLINE")) waveTargetVec = WaveEngine.blendPositive(waveTargetVec, cur.embedding, 0.22f)
+        if (waveMode == "PLAYLIST") {
+            val pool = aiQueue
+            if (pool.isEmpty()) return
+            if (shuffleEnabled) {
+                val cands = pool.filter { it.id != cur?.id }.ifEmpty { pool }
+                playTrack(cands.random())
+                return
+            }
+            val idx = pool.indexOfFirst { it.id == cur?.id }
+            val nextIdx = if (idx >= 0 && idx + 1 < pool.size) idx + 1 else if (repeatMode == 1) 0 else -1
+            if (nextIdx >= 0) playTrack(pool[nextIdx])
+            return
+        }
         if (waveMode == "AI_SERVER") {
             if (aiQueue.isNotEmpty()) { val nxt = aiQueue.first(); aiQueue = aiQueue.drop(1); playTrack(nxt); return }
             val url = activeUrl ?: return
@@ -261,7 +274,7 @@ fun AimpMobileApp() {
             val nxt = WaveEngine.pickNextTrack(waveTargetVec, pool, db.getAllDisliked(), waveRecentIds, waveHistory.map { it.artist }, sessionDislikedIds)
             if (nxt != null) { playTrack(nxt); return }
         }
-        val pool = if (isServerOnline) collectionTracks else collectionTracks.filter { it.isDownloaded }
+        val pool = if (waveMode == "PLAYLIST" && aiQueue.isNotEmpty()) aiQueue else if (isServerOnline) collectionTracks else collectionTracks.filter { it.isDownloaded }
         if (pool.isEmpty()) return
         if (shuffleEnabled) { playTrack(pool.random()); return }
         val idx = pool.indexOfFirst { it.id == cur?.id }
@@ -371,7 +384,7 @@ fun AimpMobileApp() {
                         Text(if (isServerOnline) (if (isEngineRunning) "ПК Онлайн • ИИ активен" else "ПК Онлайн • Шлюз готов") else "Офлайн-режим", fontSize = 11.sp, color = if (isServerOnline) OnlineGreen else TextSecondary)
                     }
                 }
-                IconButton(onClick = { selectedTab = 3 }) { Icon(Icons.Default.Tune, "Настройки", tint = AccentYellow) }
+                IconButton(onClick = { selectedTab = if (selectedTab == 3) 0 else 3 }) { Icon(if (selectedTab == 3) Icons.Default.Close else Icons.Default.Tune, "Настройки", tint = AccentYellow) }
             }
         },
         bottomBar = {
@@ -384,18 +397,17 @@ fun AimpMobileApp() {
                                 Text(currentTrack!!.title, fontWeight = FontWeight.Bold, color = AccentYellow, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(currentTrack!!.artist, fontSize = 12.sp, color = TextSecondary, maxLines = 1)
                             }
-                            IconButton(onClick = { onDislike() }, enabled = !curInCol) { Icon(Icons.Default.ThumbDown, "Dislike", tint = if (curInCol) OfflineGray.copy(alpha = 0.35f) else TextSecondary) }
+                            IconButton(onClick = { onDislike() }, enabled = !curInCol) { Icon(Icons.Default.Block, "Dislike", tint = if (curInCol) OfflineGray.copy(alpha = 0.35f) else TextSecondary) }
                             IconButton(onClick = { if (isPlaying) controller?.pause() else controller?.play() }) { Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Play", tint = AccentYellow) }
                             IconButton(onClick = { playNext(false) }, enabled = !isLoadingAi) { Icon(Icons.Default.SkipNext, "Next", tint = if (isLoadingAi) OfflineGray else TextPrimary) }
                         }
                     }
                 }
                 NavigationBar(containerColor = BgDark, tonalElevation = 0.dp) {
-                    NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 }, icon = { Icon(Icons.Default.QueueMusic, null) }, label = { Text("Треки", fontSize = 10.sp) })
-                    NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 }, icon = { Icon(Icons.Default.Person, null) }, label = { Text("Артисты", fontSize = 10.sp) })
-                    NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 }, icon = { Icon(Icons.Default.Waves, null) }, label = { Text("Волна", fontSize = 10.sp) })
-                    NavigationBarItem(selected = selectedTab == 4, onClick = { selectedTab = 4 }, icon = { Icon(Icons.Default.AutoAwesome, null) }, label = { Text("Для тебя", fontSize = 10.sp) })
-                    NavigationBarItem(selected = selectedTab == 3, onClick = { selectedTab = 3 }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Настр.", fontSize = 10.sp) })
+                    NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 }, icon = { Icon(Icons.Default.Album, null) }, label = { Text("Треки", fontSize = 10.sp) })
+                    NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 }, icon = { Icon(Icons.Default.Headphones, null) }, label = { Text("Артисты", fontSize = 10.sp) })
+                    NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 }, icon = { Icon(Icons.Default.GraphicEq, null) }, label = { Text("Волна", fontSize = 10.sp) })
+                    NavigationBarItem(selected = selectedTab == 4, onClick = { selectedTab = 4 }, icon = { Icon(Icons.Default.Radio, null) }, label = { Text("Для тебя", fontSize = 10.sp) })
                 }
             }
         }
@@ -404,15 +416,15 @@ fun AimpMobileApp() {
             when (selectedTab) {
                 0 -> TracksTab(tracks, searchQuery, { searchQuery = it }, listFilter, { listFilter = it }, selectedArtist, { selectedArtist = it },
                     onlineResults, isSearchingOnline,
-                    { activeUrl?.let { url -> scope.launch { isSearchingOnline = true; onlineResults = syncManager.searchOnline(url, syncToken, searchQuery); isSearchingOnline = false } } },
-                    { item, save -> activeUrl?.let { url -> scope.launch { isSearchingOnline = true; val tid = syncManager.addAndDownloadOnlineTrack(url, syncToken, item, save, maxCacheMb); tracks = db.getAllTracks(); isSearchingOnline = false; if (tid != null) { tracks.find { it.id == tid }?.let { waveMode = "NONE"; playTrack(it) }; if (save) listFilter = 0 } } } },
+                    { scope.launch { isSearchingOnline = true; onlineResults = syncManager.searchOnline(activeUrl, syncToken, searchQuery); isSearchingOnline = false } },
+                    { item, save -> scope.launch { isSearchingOnline = true; val tid = syncManager.addAndDownloadOnlineTrack(activeUrl, syncToken, item, save, maxCacheMb); tracks = db.getAllTracks(); isSearchingOnline = false; if (tid != null) { tracks.find { it.id == tid }?.let { waveMode = "NONE"; playTrack(it) }; if (save) listFilter = 0 } } },
                     currentTrack, isServerOnline, bulkDownloadStatus, { saveAllToCache() }, { downloadAllToMusic() },
                     { waveMode = "NONE"; playTrack(it) }, { startOfflineWave(it) }, { startAiWave("track", it) },
                     { tr -> scope.launch { syncManager.unlikeAndRemoveTrack(activeUrl, syncToken, tr); tracks = db.getAllTracks(); if (currentTrack?.id == tr.id) currentTrack = tracks.find { it.id == tr.id } } },
                     { tr -> scope.launch { bulkDownloadStatus = "Скачивание: ${tr.title}..."; val ok = syncManager.exportTrackToPublicMusic(activeUrl, syncToken, tr); bulkDownloadStatus = if (ok) "Скачано в Music/AimpAI: ${tr.title}" else "Не удалось скачать" } })
                 4 -> ForYouTab(dailyPlaylists, isLoadingPlaylists, isServerOnline,
-                    { activeUrl?.let { u -> scope.launch { isLoadingPlaylists = true; dailyPlaylists = syncManager.fetchDailyPlaylists(u, syncToken, true); tracks = db.getAllTracks(); isLoadingPlaylists = false } } },
-                    { pl, startTr -> if (pl.tracks.isNotEmpty()) { waveMode = "NONE"; waveLabel = pl.title; aiQueue = pl.tracks; val first = startTr ?: pl.tracks.first(); playTrack(first); prefetchQueueHead(pl.tracks) } })
+                    { scope.launch { isLoadingPlaylists = true; val u = activeUrl; val res = if (u != null) syncManager.fetchDailyPlaylists(u, syncToken, true) else emptyList(); tracks = db.getAllTracks(); dailyPlaylists = res.ifEmpty { OfflinePlaylistEngine.loadOrGenerateOffline(context, tracks, forceNew = true) }; isLoadingPlaylists = false } },
+                    { pl, startTr -> if (pl.tracks.isNotEmpty()) { waveMode = "PLAYLIST"; waveLabel = pl.title; aiQueue = pl.tracks; val first = startTr ?: pl.tracks.first(); playTrack(first); prefetchQueueHead(pl.tracks) } })
                 1 -> ArtistsTab(tracks, isServerOnline,
                     { art -> selectedArtist = art; listFilter = 0; selectedTab = 0 },
                     { tr -> startAiWave("track", tr) })
@@ -431,7 +443,14 @@ fun AimpMobileApp() {
                             isSyncing = true
                             val res = syncManager.resolveActiveUrl(localUrl, remoteUrl)
                             val wasOff = activeUrl == null; activeUrl = res?.first; if (wasOff && activeUrl != null && dailyPlaylists.isEmpty()) { scope.launch { dailyPlaylists = syncManager.fetchDailyPlaylists(activeUrl!!, syncToken); tracks = db.getAllTracks() } }; isEngineRunning = res?.second ?: false
-                            syncStatus = if (activeUrl == null) "Сервер недоступен" else syncManager.syncCatalogWithPc(activeUrl!!, syncToken) { syncStatus = it }.getOrElse { "Ошибка: ${it.message}" }
+                            syncStatus = if (activeUrl == null) "Сервер недоступен" else {
+                                val pend = (prefs.getString("pending_pc_imports", "") ?: "").split(";;").filter { it.isNotBlank() }
+                                if (pend.isNotEmpty()) {
+                                    pend.forEach { pair -> val parts = pair.split("|"); if (parts.size == 2) syncManager.addAndDownloadOnlineTrack(activeUrl!!, syncToken, OnlineSearchItem(parts[0], parts[1], ""), true, maxCacheMb) }
+                                    prefs.edit().remove("pending_pc_imports").apply()
+                                }
+                                syncManager.syncCatalogWithPc(activeUrl!!, syncToken) { syncStatus = it }.getOrElse { "Ошибка: ${it.message}" }
+                            }
                             tracks = db.getAllTracks(); isSyncing = false
                         }
                     },

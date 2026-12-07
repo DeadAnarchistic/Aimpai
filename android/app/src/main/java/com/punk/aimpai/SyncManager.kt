@@ -243,7 +243,8 @@ class SyncManager(private val context: Context, private val db: LocalDatabase) {
         } catch (e: Exception) { Result.failure(e) }
     }
 
-    suspend fun searchOnline(baseUrl: String, token: String, query: String): List<OnlineSearchItem> = withContext(Dispatchers.IO) {
+    suspend fun searchOnline(baseUrl: String?, token: String, query: String): List<OnlineSearchItem> = withContext(Dispatchers.IO) {
+        if (baseUrl.isNullOrBlank()) return@withContext StandaloneFetcher.searchStandalone(client, query)
         try {
             val cleanUrl = baseUrl.trim().trimEnd('/')
             val enc = java.net.URLEncoder.encode(query.trim(), "UTF-8")
@@ -256,10 +257,11 @@ class SyncManager(private val context: Context, private val db: LocalDatabase) {
                     OnlineSearchItem(o.optString("artist"), o.optString("title"), o.optString("duration"))
                 }
             }
-        } catch (_: Exception) { emptyList() }
+        } catch (_: Exception) { StandaloneFetcher.searchStandalone(client, query) }
     }
 
-    suspend fun addAndDownloadOnlineTrack(baseUrl: String, token: String, item: OnlineSearchItem, saveToMain: Boolean, maxCacheMb: Int): Int? = withContext(Dispatchers.IO) {
+    suspend fun addAndDownloadOnlineTrack(baseUrl: String?, token: String, item: OnlineSearchItem, saveToMain: Boolean, maxCacheMb: Int): Int? = withContext(Dispatchers.IO) {
+        if (baseUrl.isNullOrBlank()) return@withContext StandaloneFetcher.downloadStandalone(context, client, db, item, saveToMain)
         try {
             val cleanUrl = baseUrl.trim().trimEnd('/')
             val payload = JSONObject().put("artist", item.artist).put("title", item.title).put("save_to_main", saveToMain).toString()
@@ -274,7 +276,7 @@ class SyncManager(private val context: Context, private val db: LocalDatabase) {
             val localTr = db.getAllTracks().find { it.id == trackId } ?: return@withContext null
             downloadTrackToCache(cleanUrl, token, localTr, pin = saveToMain, maxCacheMb = maxCacheMb)
             trackId
-        } catch (_: Exception) { null }
+        } catch (_: Exception) { StandaloneFetcher.downloadStandalone(context, client, db, item, saveToMain) }
     }
 
     suspend fun saveAllCollectionToCache(baseUrl: String, token: String, onProgress: (String) -> Unit) = withContext(Dispatchers.IO) {
@@ -300,10 +302,12 @@ class SyncManager(private val context: Context, private val db: LocalDatabase) {
 
     suspend fun fetchDailyPlaylists(baseUrl: String, token: String, forceRebuild: Boolean = false): List<DailyPlaylistUi> = withContext(Dispatchers.IO) {
         try {
-            if (forceRebuild) {
+            val pending = OfflinePlaylistEngine.popPendingPlays(context)
+            if (forceRebuild || pending.isNotEmpty()) {
+                val payload = JSONObject().put("played_ids", org.json.JSONArray(pending)).toString()
                 val postReq = Request.Builder().url("$baseUrl/api/playlists/rebuild")
                     .header("X-Sync-Token", token)
-                    .post("{}".toRequestBody("application/json".toMediaType())).build()
+                    .post(payload.toRequestBody("application/json".toMediaType())).build()
                 client.newCall(postReq).execute().close()
             }
             val req = Request.Builder().url("$baseUrl/api/playlists/daily")
@@ -333,6 +337,7 @@ class SyncManager(private val context: Context, private val db: LocalDatabase) {
                     tracks = tList
                 ))
             }
+            if (result.isNotEmpty()) OfflinePlaylistEngine.saveCachedPlaylists(context, result)
             result
         } catch (_: Exception) {
             emptyList()

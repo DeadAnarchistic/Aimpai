@@ -136,15 +136,22 @@ def rebuild_daily_playlists():
         "SELECT id, artist, title, file_path, similarity_score FROM discovery_pool ORDER BY used_count ASC, similarity_score DESC LIMIT 25"
     ).fetchall()
 
+    v0_names = [("Ночной эфир", "Меланхолия, атмосфера и глубокие частоты"), ("Тлеющий неон", "Поздний час и приглушённый свет"), ("Ржавый горизонт", "Спокойная волна на краю диапазона")]
+    v1_names = [("Перегруз и драйв", "Энергия, ритм и плотный звук"), ("Искры в проводах", "Высокое напряжение и резкий темп"), ("Пульс сектора", "Гаражный напор и тяжёлые риффы")]
+    v2_names = [("Пепельная частота", "Особый срез твоей фонотеки"), ("Сигнал из бункера", "Редкие грани твоей коллекции"), ("Эхо станции", "Неочевидные связи между треками")]
+    t0, s0 = random.choice(v0_names)
+    t1, s1 = random.choice(v1_names)
+    t2, s2 = random.choice(v2_names)
+
     specs = [
         ("daily", "Плейлист дня", "Собрано на основе твоих фаворитов и свежих находок", daily_lib, daily_disc),
-        ("vibe_0", "Ночной эфир", "Меланхолия, атмосфера и глубокие частоты",
+        ("vibe_0", t0, s0,
          cur.execute("SELECT id, artist, title, file_path, taste_weight, play_count FROM main_library WHERE status = 'downloaded' AND vibe_cluster = 0 LIMIT 30").fetchall(),
          cur.execute("SELECT id, artist, title, file_path, similarity_score FROM discovery_pool WHERE vibe_cluster = 0 LIMIT 20").fetchall()),
-        ("vibe_1", "Перегруз и драйв", "Энергия, ритм и плотный звук",
+        ("vibe_1", t1, s1,
          cur.execute("SELECT id, artist, title, file_path, taste_weight, play_count FROM main_library WHERE status = 'downloaded' AND vibe_cluster = 1 LIMIT 30").fetchall(),
          cur.execute("SELECT id, artist, title, file_path, similarity_score FROM discovery_pool WHERE vibe_cluster = 1 LIMIT 20").fetchall()),
-        ("vibe_2", "Пепельная частота", "Особый срез твоей фонотеки",
+        ("vibe_2", t2, s2,
          cur.execute("SELECT id, artist, title, file_path, taste_weight, play_count FROM main_library WHERE status = 'downloaded' AND vibe_cluster = 2 LIMIT 30").fetchall(),
          cur.execute("SELECT id, artist, title, file_path, similarity_score FROM discovery_pool WHERE vibe_cluster = 2 LIMIT 20").fetchall()),
     ]

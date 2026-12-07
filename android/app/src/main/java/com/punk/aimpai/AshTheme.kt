@@ -5,36 +5,35 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-val AshBackground = Color(0xFF111214)
-val AshSurface = Color(0xFF1A1C20)
-val AshSurfaceElevated = Color(0xFF22252B)
-val AshBorder = Color(0xFF2E323B)
+val AshBackground = Color(0xFF121316)
+val AshSurface = Color(0xFF191B20)
+val AshSurfaceElevated = Color(0xFF21242B)
+val AshBorder = Color(0xFF2B2E36)
 
-val EmberAmber = Color(0xFFE87A3E)
-val EmberAmberDim = Color(0xFF9E4E24)
-val StaticCyan = Color(0xFF4FA3A5)
-val DangerRust = Color(0xFFD9534F)
+val EmberAmber = Color(0xFFC89B6E)      // Мягкая состаренная латунь / бронза
+val EmberAmberDim = Color(0xFF6E5338)
+val StaticCyan = Color(0xFF769A98)      // Спокойный серо-бирюзовый (патина)
+val DangerRust = Color(0xFFB85D5B)
 
-val AshTextPrimary = Color(0xFFEAE6DF)
-val AshTextSecondary = Color(0xFF8E929B)
+val AshTextPrimary = Color(0xFFDCD9D2)
+val AshTextSecondary = Color(0xFF858992)
 
-// Алиасы для совместимости со всеми экранами (новая палитра AshFM)
 val BgDark = AshBackground
 val CardDark = AshSurface
 val AccentYellow = EmberAmber
 val TextPrimary = AshTextPrimary
 val TextSecondary = AshTextSecondary
 val OnlineGreen = StaticCyan
-val OfflineGray = Color(0xFF636873)
+val OfflineGray = Color(0xFF5D616B)
 
 val AshDarkColorScheme = darkColorScheme(
     primary = EmberAmber,
-    onPrimary = Color(0xFF141210),
+    onPrimary = Color(0xFF161412),
     primaryContainer = EmberAmberDim,
     onPrimaryContainer = AshTextPrimary,
     secondary = StaticCyan,
-    onSecondary = Color(0xFF0E1718),
-    secondaryContainer = Color(0xFF1E3538),
+    onSecondary = Color(0xFF111616),
+    secondaryContainer = Color(0xFF243332),
     onSecondaryContainer = AshTextPrimary,
     background = AshBackground,
     onBackground = AshTextPrimary,
@@ -48,8 +47,5 @@ val AshDarkColorScheme = darkColorScheme(
 
 @Composable
 fun AshPlayerTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = AshDarkColorScheme,
-        content = content
-    )
+    MaterialTheme(colorScheme = AshDarkColorScheme, content = content)
 }

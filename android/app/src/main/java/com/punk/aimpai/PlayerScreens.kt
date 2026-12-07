@@ -70,20 +70,9 @@ fun TracksTab(
         )
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = listFilter == 0, onClick = { onChangeFilter(0) }, label = { Text("Моя коллекция (${collection.size})") })
-            FilterChip(selected = listFilter == 1, enabled = isServerOnline, onClick = { onChangeFilter(1); if (searchQuery.isNotBlank()) onSearchOnline() }, label = { Text("🌐 В сети") })
+            FilterChip(selected = listFilter == 1, enabled = true, onClick = { onChangeFilter(1); if (searchQuery.isNotBlank()) onSearchOnline() }, label = { Text("🌐 В сети") })
             Spacer(Modifier.weight(1f))
             if (listFilter == 0) {
-                Box {
-                    IconButton(onClick = { artistMenuOpen = true }, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Default.Person, "Исполнители", tint = if (selectedArtist != null) AccentYellow else TextSecondary)
-                    }
-                    DropdownMenu(expanded = artistMenuOpen, onDismissRequest = { artistMenuOpen = false }) {
-                        DropdownMenuItem(text = { Text("Все исполнители (${collection.size})", fontWeight = FontWeight.Bold) }, onClick = { onSelectArtist(null); artistMenuOpen = false })
-                        artistsWithCount.forEach { (art, cnt) ->
-                            DropdownMenuItem(text = { Text("$art ($cnt)", maxLines = 1, overflow = TextOverflow.Ellipsis) }, onClick = { onSelectArtist(art); artistMenuOpen = false })
-                        }
-                    }
-                }
                 Box {
                     IconButton(onClick = { actionsMenuOpen = true }, modifier = Modifier.size(36.dp)) {
                         Icon(Icons.Default.MoreVert, "Действия", tint = AccentYellow)
@@ -182,7 +171,7 @@ fun WaveTab(
             Text(if (isServerOnline) "Моя ИИ-волна (ПК)" else "ИИ-волна (ПК офлайн)", fontWeight = FontWeight.Bold)
         }
         OutlinedButton(onClick = onStartGeneralOffline, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(12.dp)) {
-            Icon(Icons.Default.Waves, null, tint = AccentYellow); Spacer(Modifier.width(8.dp))
+            Icon(Icons.Default.Sensors, null, tint = AccentYellow); Spacer(Modifier.width(8.dp))
             Text("Офлайн CLAP-волна", color = AccentYellow, fontWeight = FontWeight.SemiBold)
         }
         Surface(shape = RoundedCornerShape(12.dp), color = CardDark, modifier = Modifier.fillMaxWidth()) {
@@ -264,12 +253,12 @@ fun PlayerSheetContent(
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             FilledTonalIconButton(onClick = onDislike, enabled = currentTrack != null && !isInCollection) {
-                Icon(Icons.Default.ThumbDown, "Dislike", tint = if (isInCollection) OfflineGray.copy(alpha = 0.35f) else TextSecondary)
+                Icon(Icons.Default.Block, "Dislike", tint = if (isInCollection) OfflineGray.copy(alpha = 0.35f) else TextSecondary)
             }
-            FilledTonalIconButton(onClick = onOfflineWaveByTrack, enabled = currentTrack != null && currentTrack.isDownloaded) { Icon(Icons.Default.Waves, "Offline Wave", tint = AccentYellow) }
+            FilledTonalIconButton(onClick = onOfflineWaveByTrack, enabled = currentTrack != null && currentTrack.isDownloaded) { Icon(Icons.Default.Sensors, "Offline Wave", tint = AccentYellow) }
             FilledTonalIconButton(onClick = onAiWaveByTrack, enabled = currentTrack != null && isServerOnline) { Icon(Icons.Default.AutoAwesome, "AI Wave", tint = if (isServerOnline) OnlineGreen else OfflineGray) }
             FilledTonalIconButton(onClick = onLike, enabled = currentTrack != null) {
-                Icon(Icons.Default.ThumbUp, "Like", tint = if (isInCollection) AccentYellow else TextPrimary)
+                Icon(if (isInCollection) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Like", tint = if (isInCollection) AccentYellow else TextPrimary)
             }
         }
     }

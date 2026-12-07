@@ -40,14 +40,14 @@ fun ArtistsTab(
             items(grouped, key = { it.first }) { (artist, list) ->
                 Surface(shape = RoundedCornerShape(12.dp), color = CardDark, modifier = Modifier.fillMaxWidth().clickable { onOpenArtistTracks(artist) }) {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Person, null, tint = AccentYellow, modifier = Modifier.size(26.dp))
+                        Icon(Icons.Default.Headphones, null, tint = AccentYellow, modifier = Modifier.size(26.dp))
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(artist, fontWeight = FontWeight.Bold, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text("Треков: ${list.size}", fontSize = 12.sp, color = TextSecondary)
                         }
                         if (isServerOnline && list.isNotEmpty()) {
-                            IconButton(onClick = { onStartWaveByTrack(list.random()) }) { Icon(Icons.Default.Waves, null, tint = StaticCyan) }
+                            IconButton(onClick = { onStartWaveByTrack(list.random()) }) { Icon(Icons.Default.Sensors, null, tint = StaticCyan) }
                         }
                     }
                 }
@@ -154,8 +154,10 @@ fun ForYouTab(
             if (opened != null) {
                 TextButton(onClick = { openedSlug = null }) { Text("← Назад", color = AccentYellow) }
             } else {
-                TextButton(enabled = isServerOnline && !isLoading, onClick = onRefresh) {
-                    Text(if (isLoading) "Сборка..." else "Обновить", color = StaticCyan, fontSize = 12.sp)
+                OutlinedButton(enabled = !isLoading, onClick = onRefresh, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+                    Icon(Icons.Default.AutoAwesome, null, tint = AccentYellow, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text(if (isLoading) "Сборка..." else "Новые подборки для вас", color = AccentYellow, fontSize = 11.sp)
                 }
             }
         }

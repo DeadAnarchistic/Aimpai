@@ -11,8 +11,8 @@ android {
         applicationId = "com.punk.aimpai"
         minSdk = 26
         targetSdk = 34
-        versionCode = 20
-        versionName = "0.9.7"
+        versionCode = 23
+        versionName = "0.9.8"
     }
 
     buildTypes {
