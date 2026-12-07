@@ -66,7 +66,7 @@ def _is_safe_audio_path(file_path: Path) -> bool:
 
 @app.get("/api/ping")
 def ping():
-    return {"status": "ok", "service": "AimpAI Sync Server"}
+    return {"status": "ok", "service": "AimpAI Sync Server", "engine_running": is_recommender_running()}
 
 
 @app.get("/api/sync/manifest", response_model=SyncManifestResponse, dependencies=[Depends(verify_token)])
