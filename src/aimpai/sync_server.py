@@ -247,11 +247,11 @@ def post_feedback(req: FeedbackRequest):
 @app.post("/api/wave/recommend", response_model=WaveResponse, dependencies=[Depends(verify_token)])
 def build_ai_wave(req: WaveRequest):
     w_type = "track" if req.mode == "track" else "general"
-    lbl, _ = trigger_pc_wave(w_type, req.seed_track_id)
+    lbl, _ = trigger_pc_wave(w_type, req.seed_track_id, is_fresh_start=(len(req.recent_ids) == 0))
     excl = set(req.recent_ids) | set(req.disliked_ids)
     fresh = collect_fresh_temp_tracks(w_type, exclude_virtual_ids=excl, limit=req.limit, wait_sec=4.0 if len(req.recent_ids) <= 1 else 2.5)
     ids = [x["id"] for x in fresh]
-    if not ids and len(req.recent_ids) <= 2:
+    if not ids:
         conn = get_connection()
         rows = conn.execute(
             "SELECT id, embedding, COALESCE(taste_weight, 1.0) FROM main_library WHERE status = 'downloaded' AND embedding IS NOT NULL"

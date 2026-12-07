@@ -40,7 +40,7 @@ def _resolve_seed_track(conn, seed_track_id: int) -> tuple[str, str, str] | None
     return (row[0], row[1], row[2] or "") if row else None
 
 
-def trigger_pc_wave(mode: str, seed_track_id: int | None) -> tuple[str, bool]:
+def trigger_pc_wave(mode: str, seed_track_id: int | None, is_fresh_start: bool = False) -> tuple[str, bool]:
     ensure_recommender_running()
     conn = get_connection()
     cur = conn.cursor()
@@ -53,7 +53,7 @@ def trigger_pc_wave(mode: str, seed_track_id: int | None) -> tuple[str, bool]:
             art, tit, fpath = seed
             label = f"ИИ-волна: {art} — {tit}"
             prev = cur.execute("SELECT track_active, seed_artist, seed_title FROM wave_state WHERE id = 1").fetchone()
-            if not prev or not prev[0] or prev[1] != art or prev[2] != tit:
+            if is_fresh_start or not prev or not prev[0] or prev[1] != art or prev[2] != tit:
                 seed_changed = True
                 cur.execute("DELETE FROM temp_tracks WHERE wave_type IN ('track', 'served')")
                 cur.execute("UPDATE wave_state SET session_embedding = NULL, session_likes = '[]', session_skips = '[]' WHERE id = 1")
@@ -63,7 +63,7 @@ def trigger_pc_wave(mode: str, seed_track_id: int | None) -> tuple[str, bool]:
             )
     else:
         prev = cur.execute("SELECT general_active FROM wave_state WHERE id = 1").fetchone()
-        if not prev or not prev[0]:
+        if is_fresh_start or not prev or not prev[0]:
             seed_changed = True
             cur.execute("DELETE FROM temp_tracks WHERE wave_type IN ('general', 'served')")
             cur.execute("UPDATE wave_state SET session_embedding = NULL, session_likes = '[]', session_skips = '[]' WHERE id = 1")

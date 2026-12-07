@@ -241,7 +241,13 @@ fun AimpMobileApp() {
                     if (ids.any { id -> tracks.none { it.id == id } }) { syncManager.syncTempWaveTracks(url, syncToken); tracks = db.getAllTracks() }
                     val byId = tracks.associateBy { it.id }
                     val q = ids.mapNotNull { byId[it] }.filter { it.id !in waveRecentIds }
-                    if (q.isNotEmpty()) { aiQueue = q.drop(1); playTrack(q.first()) }
+                    if (q.isNotEmpty()) {
+                        aiQueue = q.drop(1)
+                        playTrack(q.first())
+                    } else {
+                        val fb = WaveEngine.pickNextTrack(waveTargetVec, collectionTracks.ifEmpty { tracks }, db.getAllDisliked(), waveRecentIds, waveHistory.map { it.artist }, sessionDislikedIds)
+                        if (fb != null) playTrack(fb)
+                    }
                 }
                 isLoadingAi = false
             }
