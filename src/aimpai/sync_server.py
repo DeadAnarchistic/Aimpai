@@ -349,7 +349,7 @@ def api_get_cover_image(artist: str = "", title: str = ""):
     if not url:
         raise HTTPException(status_code=404, detail="No cover")
     try:
-        r = _req.get(url, timeout=8)
+        r = _req.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=8)
         if r.status_code == 200 and r.content:
             return Response(content=r.content, media_type="image/jpeg")
     except Exception:

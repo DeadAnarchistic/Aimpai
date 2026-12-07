@@ -7,10 +7,12 @@ from aimpai.db import HDD_MUSIC_DIR, TEMP_CACHE_DIR, get_connection
 
 TEMP_ID_OFFSET = 1_000_000
 _rec_proc = None
+_engine_enabled = False
 
 
 def ensure_recommender_running():
-    global _rec_proc
+    global _rec_proc, _engine_enabled
+    _engine_enabled = True
     if _rec_proc is not None and _rec_proc.poll() is None:
         return
     try:
@@ -145,6 +147,9 @@ def promote_temp_track_to_library(virtual_id: int, artist: str = "", title: str 
 
 
 def is_recommender_running() -> bool:
+    return _engine_enabled
+
+def _unused_check() -> bool:
     global _rec_proc
     if _rec_proc is not None and _rec_proc.poll() is None:
         return True
@@ -156,7 +161,8 @@ def is_recommender_running() -> bool:
 
 
 def stop_recommender():
-    global _rec_proc
+    global _rec_proc, _engine_enabled
+    _engine_enabled = False
     conn = get_connection()
     conn.execute("UPDATE wave_state SET general_active = 0, track_active = 0 WHERE id = 1")
     conn.commit()
@@ -164,6 +170,7 @@ def stop_recommender():
     if _rec_proc is not None and _rec_proc.poll() is None:
         _rec_proc.terminate()
         _rec_proc = None
+_engine_enabled = False
     try:
         subprocess.run(["pkill", "-f", "aimpai.recommender"], check=False)
     except Exception:
