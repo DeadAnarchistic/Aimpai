@@ -76,6 +76,7 @@ fun AimpMobileApp() {
     var waveSeedCyrillic by remember { mutableStateOf<Boolean?>(null) }
     var aiQueue by remember { mutableStateOf<List<LocalTrack>>(emptyList()) }
     var waveHistory by remember { mutableStateOf<List<LocalTrack>>(emptyList()) }
+    var waveForwardStack by remember { mutableStateOf<List<LocalTrack>>(emptyList()) }
     var waveRecentIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var sessionLikedIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var sessionDislikedIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
@@ -201,7 +202,7 @@ fun AimpMobileApp() {
         waveLabel = if (cand != null) "Офлайн волна: ${cand.artist} - ${cand.title}" else "Офлайн волна по вкусу"
         waveTargetVec = start.embedding?.let { WaveEngine.normalize(it) }
         waveSeedCyrillic = if (cand != null) WaveEngine.hasCyrillic("${cand.artist} ${cand.title}") else null
-        aiQueue = emptyList(); waveHistory = emptyList(); waveRecentIds = setOf(start.id)
+        aiQueue = emptyList(); waveForwardStack = emptyList(); waveHistory = listOf(start); waveRecentIds = setOf(start.id)
         if (currentTrack?.id != start.id) playTrack(start)
     }
 
@@ -211,7 +212,7 @@ fun AimpMobileApp() {
             val s = seed ?: currentTrack ?: collectionTracks.randomOrNull() ?: return
             waveMode = "AI_SERVER"; aiWaveSubMode = "track"; aiWaveSeedId = s.id
             waveLabel = "Эфир (автономно): ${s.artist} — ${s.title}"
-            waveHistory = emptyList(); waveRecentIds = setOf(s.id); aiQueue = emptyList()
+            waveForwardStack = emptyList(); waveHistory = listOf(s); waveRecentIds = setOf(s.id); aiQueue = emptyList()
             if (currentTrack?.id != s.id) playTrack(s)
             scope.launch {
                 isLoadingAi = true
@@ -224,7 +225,7 @@ fun AimpMobileApp() {
         }
         waveMode = "AI_SERVER"; aiWaveSubMode = mode; aiWaveSeedId = seed?.id
         waveLabel = if (seed != null) "ИИ-волна: ${seed.artist} — ${seed.title}" else "Моя ИИ-волна"
-        waveHistory = emptyList(); waveRecentIds = if (seed != null) setOf(seed.id) else emptySet(); aiQueue = emptyList()
+        waveForwardStack = emptyList(); waveHistory = if (seed != null) listOf(seed) else emptyList(); waveRecentIds = if (seed != null) setOf(seed.id) else emptySet(); aiQueue = emptyList()
         if (seed != null && currentTrack?.id != seed.id) playTrack(seed)
         scope.launch {
             isLoadingAi = true; isEngineRunning = true
@@ -242,6 +243,12 @@ fun AimpMobileApp() {
 
     fun playNext(adaptPositive: Boolean = false) {
         val cur = currentTrack
+        if (waveForwardStack.isNotEmpty()) {
+            val fwd = waveForwardStack.first()
+            waveForwardStack = waveForwardStack.drop(1)
+            playTrack(fwd)
+            return
+        }
         if (cur != null && waveMode == "AI_SERVER") {
             val act = when {
                 adaptPositive || (durationMs > 0L && positionMs > (durationMs * 3L) / 4L) -> "complete"
@@ -302,7 +309,7 @@ fun AimpMobileApp() {
 
     fun playPrev() {
         if (positionMs > 3000L) { controller?.seekTo(0L); return }
-        if (waveHistory.size > 1) { val prev = waveHistory[waveHistory.size - 2]; waveHistory = waveHistory.dropLast(1); playTrack(prev, false); return }
+        if (waveHistory.size > 1) { currentTrack?.let { c -> waveForwardStack = listOf(c) + waveForwardStack }; val prev = waveHistory[waveHistory.size - 2]; waveHistory = waveHistory.dropLast(1); playTrack(prev, false); return }
         val pool = if (isServerOnline) collectionTracks else collectionTracks.filter { it.isDownloaded }
         val idx = pool.indexOfFirst { it.id == currentTrack?.id }
         if (idx > 0) playTrack(pool[idx - 1], false)

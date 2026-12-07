@@ -102,7 +102,7 @@ object WaveEngine {
         }
 
         if (scored.isEmpty()) return langPool.random()
-        val topPool = scored.sortedByDescending { it.second }.take(2)
+        val topPool = scored.sortedByDescending { it.second }.take(5)
         return topPool[Random.nextInt(topPool.size)].first
     }
 }
