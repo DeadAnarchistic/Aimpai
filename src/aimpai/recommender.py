@@ -355,7 +355,7 @@ def download_and_score(candidates: list[dict], target_vec: np.ndarray | None, se
             print(f"   -> Добавлено [{int(score*100)}%]: {artist} - {title}", flush=True)
         else:
             os.remove(file_path)
-        time.sleep(random.uniform(1.2, 2.2))
+        time.sleep(0.15)
     return added
 
 
@@ -393,7 +393,7 @@ def main():
             cnt = conn.execute("SELECT COUNT(*) FROM temp_tracks WHERE wave_type = 'track'").fetchone()[0]
             conn.close()
 
-            if cnt < 4:
+            if cnt < 12:
                 SEEN_CANDIDATES.add(_norm_key(s_artist, s_title))
                 base_vec = get_audio_embedding(s_path) if (s_path and os.path.exists(s_path)) else None
                 target_vec = blend_with_session(base_vec, sess_vec)
@@ -436,10 +436,10 @@ def main():
             time.sleep(2)
             continue
 
-        if gen_act and (time.time() - last_general >= 10):
+        if gen_act and (time.time() - last_general >= 2):
             conn = get_connection()
             cnt = conn.execute("SELECT COUNT(*) FROM temp_tracks WHERE wave_type = 'general'").fetchone()[0]
-            if cnt < 4:
+            if cnt < 12:
                 rows = conn.execute(
                     "SELECT artist, title FROM main_library "
                     "ORDER BY (COALESCE(taste_weight, 1.0) * (0.5 + ABS(RANDOM()) / 9223372036854775808.0)) DESC LIMIT 12"

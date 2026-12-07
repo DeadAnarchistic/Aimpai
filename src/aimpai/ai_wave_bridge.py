@@ -171,7 +171,7 @@ def collect_fresh_temp_tracks(wave_type: str, exclude_virtual_ids: set[int], lim
                 c.commit()
                 c.close()
             return valid
-        time.sleep(1.0)
+        time.sleep(0.25)
 
 
 def promote_temp_track_to_library(virtual_id: int, artist: str = "", title: str = "", file_name: str = "") -> bool:

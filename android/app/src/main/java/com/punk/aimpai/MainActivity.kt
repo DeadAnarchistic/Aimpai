@@ -29,6 +29,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.MoreExecutors
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -93,6 +94,8 @@ fun AimpMobileApp() {
     var isSyncing by remember { mutableStateOf(false) }
     var syncStatus by remember { mutableStateOf("") }
     var controller by remember { mutableStateOf<MediaController?>(null) }
+    var playJob by remember { mutableStateOf<Job?>(null) }
+    var isFetchingMoreQueue by remember { mutableStateOf(false) }
 
     val isServerOnline = activeUrl != null
     val collectionTracks = remember(tracks) { tracks.filter { it.isPinned } }
@@ -117,13 +120,69 @@ fun AimpMobileApp() {
         if (pushHistory && waveHistory.lastOrNull()?.id != cand.id) waveHistory = waveHistory + cand
     }
 
-    fun playTrack(cand: LocalTrack, pushHistory: Boolean = true) {
-        if (cand.isDownloaded) { startPlaybackFile(cand, cand.localPath, pushHistory); return }
+    fun prefetchQueueHead(queueSnapshot: List<LocalTrack>) {
+        val url = activeUrl ?: return
+        val toPrefetch = queueSnapshot.take(2).filter { !it.isDownloaded }
+        if (toPrefetch.isEmpty()) return
+        scope.launch {
+            for (item in toPrefetch) {
+                val fresh = db.getAllTracks().find { it.id == item.id } ?: item
+                if (!fresh.isDownloaded) {
+                    syncManager.downloadTrackToCache(url, syncToken, fresh, pin = fresh.isPinned, maxCacheMb = maxCacheMb)
+                }
+            }
+            tracks = db.getAllTracks()
+            val byId = tracks.associateBy { it.id }
+            aiQueue = aiQueue.map { byId[it.id] ?: it }
+        }
+    }
+
+    fun refillAiQueueIfNeeded(currentQueue: List<LocalTrack>) {
+        if (waveMode != "AI_SERVER" || isFetchingMoreQueue || currentQueue.size > 4) return
         val url = activeUrl ?: return
         scope.launch {
-            val savedPath = syncManager.downloadTrackToCache(url, syncToken, cand, pin = cand.isPinned, maxCacheMb = maxCacheMb)
-            if (savedPath != null) startPlaybackFile(cand, savedPath, pushHistory)
-            else { db.deleteTrackById(cand.id); tracks = db.getAllTracks() }
+            isFetchingMoreQueue = true
+            val res = syncManager.fetchAiWave(url, syncToken, aiWaveSubMode, aiWaveSeedId, sessionLikedIds, sessionDislikedIds, waveRecentIds)
+            res.onSuccess { (_, ids) ->
+                if (ids.any { id -> tracks.none { it.id == id } }) {
+                    syncManager.syncCatalogWithPc(url, syncToken) { }
+                    tracks = db.getAllTracks()
+                }
+                val byId = tracks.associateBy { it.id }
+                val existingIds = aiQueue.map { it.id }.toSet() + waveRecentIds
+                val added = ids.mapNotNull { byId[it] }.filter { it.id !in existingIds }
+                if (added.isNotEmpty()) {
+                    val merged = aiQueue + added
+                    aiQueue = merged
+                    prefetchQueueHead(merged)
+                }
+            }
+            isFetchingMoreQueue = false
+        }
+    }
+
+    fun playTrack(cand: LocalTrack, pushHistory: Boolean = true) {
+        playJob?.cancel()
+        val latest = tracks.find { it.id == cand.id } ?: cand
+        if (latest.isDownloaded && File(latest.localPath).exists()) {
+            startPlaybackFile(latest, latest.localPath, pushHistory)
+            prefetchQueueHead(aiQueue)
+            refillAiQueueIfNeeded(aiQueue)
+            return
+        }
+        val url = activeUrl ?: return
+        currentTrack = latest
+        waveRecentIds = waveRecentIds + latest.id
+        playJob = scope.launch {
+            val savedPath = syncManager.downloadTrackToCache(url, syncToken, latest, pin = latest.isPinned, maxCacheMb = maxCacheMb)
+            if (savedPath != null) {
+                startPlaybackFile(latest, savedPath, pushHistory)
+                prefetchQueueHead(aiQueue)
+                refillAiQueueIfNeeded(aiQueue)
+            } else {
+                db.deleteTrackById(latest.id)
+                tracks = db.getAllTracks()
+            }
         }
     }
 
@@ -152,7 +211,7 @@ fun AimpMobileApp() {
                 if (ids.any { id -> tracks.none { it.id == id } }) { syncManager.syncCatalogWithPc(url, syncToken) { }; tracks = db.getAllTracks() }
                 val byId = tracks.associateBy { it.id }
                 val q = ids.mapNotNull { byId[it] }.filter { it.id != seed?.id }
-                if (q.isNotEmpty()) { if (seed != null) aiQueue = q else { aiQueue = q.drop(1); playTrack(q.first()) } }
+                if (q.isNotEmpty()) { if (seed != null) { aiQueue = q; prefetchQueueHead(q) } else { val rest = q.drop(1); aiQueue = rest; playTrack(q.first()); prefetchQueueHead(rest) } }
             }
         }
     }
