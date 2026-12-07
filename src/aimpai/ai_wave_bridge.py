@@ -131,47 +131,112 @@ def register_session_feedback(artist: str, title: str, is_positive: bool = True)
     conn.close()
 
 
-def collect_fresh_temp_tracks(wave_type: str, exclude_virtual_ids: set[int], limit: int = 15, wait_sec: float = 25.0) -> list[dict]:
-    deadline = time.time() + wait_sec
-    while True:
-        conn = get_connection()
-        cur = conn.cursor()
-        cur.execute(
-            "SELECT id, artist, title, file_path, similarity_score FROM temp_tracks WHERE wave_type IN (?, 'served') ORDER BY id DESC LIMIT 60",
-            (wave_type,)
-        )
-        rows = cur.fetchall()
-        conn.close()
+DISCOVERY_ID_OFFSET = 2_000_000
 
-        valid = []
-        for tid, art, tit, fpath, score in rows:
-            vid = TEMP_ID_OFFSET + tid
-            if vid in exclude_virtual_ids:
-                continue
-            p = Path(fpath) if fpath else None
-            if p and p.exists():
-                valid.append({
-                    "id": vid,
-                    "artist": art or "Unknown",
-                    "title": tit or "Track",
-                    "file_name": p.name,
-                    "file_size": p.stat().st_size,
-                    "taste_weight": float(score or 0.85),
-                    "play_count": 0,
-                    "local_path": str(p),
-                })
-                if len(valid) >= limit:
-                    break
 
-        if len(valid) >= 1 or time.time() >= deadline:
-            if valid:
-                c = get_connection()
-                for item in valid:
-                    c.execute("UPDATE temp_tracks SET wave_type = 'served' WHERE id = ?", (item["id"] - TEMP_ID_OFFSET,))
-                c.commit()
-                c.close()
-            return valid
-        time.sleep(0.25)
+def _get_target_vector(conn) -> np.ndarray | None:
+    cur = conn.cursor()
+    row = cur.execute("SELECT track_active, seed_artist, seed_title, session_embedding FROM wave_state WHERE id = 1").fetchone()
+    if not row:
+        return None
+    track_active, s_art, s_tit, sess_blob = row
+    seed_vec = None
+    if track_active and s_art and s_tit:
+        m = cur.execute("SELECT embedding FROM main_library WHERE artist = ? AND title = ?", (s_art, s_tit)).fetchone()
+        if m and m[0]:
+            v = np.frombuffer(m[0], dtype=np.float32)
+            if v.shape == (512,) and np.linalg.norm(v) > 1e-8:
+                seed_vec = v / np.linalg.norm(v)
+    if seed_vec is None:
+        rows = cur.execute("SELECT embedding, COALESCE(taste_weight, 1.0) FROM main_library WHERE embedding IS NOT NULL ORDER BY taste_weight DESC LIMIT 40").fetchall()
+        vecs = [np.frombuffer(b, dtype=np.float32) * float(w) for b, w in rows if b and len(b) == 2048]
+        if vecs:
+            avg = np.mean(vecs, axis=0)
+            if np.linalg.norm(avg) > 1e-8:
+                seed_vec = avg / np.linalg.norm(avg)
+    if sess_blob and len(sess_blob) == 2048:
+        sv = np.frombuffer(sess_blob, dtype=np.float32)
+        if np.linalg.norm(sv) > 1e-8:
+            sv = sv / np.linalg.norm(sv)
+            if seed_vec is not None:
+                mix = 0.55 * seed_vec + 0.45 * sv
+                return mix / (np.linalg.norm(mix) + 1e-8)
+            return sv
+    return seed_vec
+
+
+def collect_fresh_temp_tracks(wave_type: str, exclude_virtual_ids: set[int], limit: int = 15, wait_sec: float = 2.0) -> list[dict]:
+    conn = get_connection()
+    cur = conn.cursor()
+    target_vec = _get_target_vector(conn)
+
+    # 1. Кандидаты из личной коллекции (~60%)
+    lib_rows = cur.execute("SELECT id, artist, title, file_path, embedding, COALESCE(taste_weight, 1.0) FROM main_library WHERE status = 'downloaded'").fetchall()
+    scored_lib = []
+    for tid, art, tit, fpath, blob, w in lib_rows:
+        if tid in exclude_virtual_ids:
+            continue
+        p = Path(fpath) if fpath else None
+        if not p or not p.exists():
+            continue
+        sim = 0.5
+        if target_vec is not None and blob and len(blob) == 2048:
+            v = np.frombuffer(blob, dtype=np.float32)
+            n = np.linalg.norm(v)
+            if n > 1e-8:
+                sim = float(np.dot(target_vec, v / n))
+        scored_lib.append((sim + np.random.uniform(-0.04, 0.04), {
+            "id": tid, "artist": art, "title": tit, "file_name": p.name,
+            "file_size": p.stat().st_size, "taste_weight": float(w), "play_count": 0, "local_path": str(p)
+        }))
+    scored_lib.sort(key=lambda x: x[0], reverse=True)
+    lib_pool = [x[1] for x in scored_lib[:25]]
+
+    # 2. Кандидаты из находок (temp_tracks + discovery_pool, ~40%)
+    disc_pool = []
+    t_rows = cur.execute("SELECT id, artist, title, file_path, similarity_score FROM temp_tracks WHERE wave_type IN (?, 'served') ORDER BY id DESC LIMIT 40", (wave_type,)).fetchall()
+    for tid, art, tit, fpath, score in t_rows:
+        vid = TEMP_ID_OFFSET + tid
+        if vid in exclude_virtual_ids:
+            continue
+        p = Path(fpath) if fpath else None
+        if p and p.exists():
+            disc_pool.append({
+                "id": vid, "artist": art or "Unknown", "title": tit or "Track", "file_name": p.name,
+                "file_size": p.stat().st_size, "taste_weight": float(score or 0.85), "play_count": 0, "local_path": str(p)
+            })
+            cur.execute("UPDATE temp_tracks SET wave_type = 'served' WHERE id = ?", (tid,))
+
+    d_rows = cur.execute("SELECT id, artist, title, file_path, similarity_score FROM discovery_pool ORDER BY used_count ASC, similarity_score DESC LIMIT 40").fetchall()
+    for did, art, tit, fpath, score in d_rows:
+        vid = DISCOVERY_ID_OFFSET + did
+        if vid in exclude_virtual_ids:
+            continue
+        p = Path(fpath) if fpath else None
+        if p and p.exists():
+            disc_pool.append({
+                "id": vid, "artist": art, "title": tit, "file_name": p.name,
+                "file_size": p.stat().st_size, "taste_weight": float(score or 0.85), "play_count": 0, "local_path": str(p)
+            })
+
+    conn.commit()
+    conn.close()
+
+    # 3. Гибридный микс: 2 трека коллекции -> 1 находка
+    mixed, used_art = [], set()
+    li, di = 0, 0
+    while len(mixed) < limit and (li < len(lib_pool) or di < len(disc_pool)):
+        want_disc = (len(mixed) % 3 == 2) and di < len(disc_pool)
+        cand = disc_pool[di] if want_disc else (lib_pool[li] if li < len(lib_pool) else disc_pool[di])
+        if want_disc or li >= len(lib_pool):
+            di += 1
+        else:
+            li += 1
+        if cand["artist"].lower() in used_art and len(mixed) < limit - 2:
+            continue
+        used_art.add(cand["artist"].lower())
+        mixed.append(cand)
+    return mixed
 
 
 def promote_temp_track_to_library(virtual_id: int, artist: str = "", title: str = "", file_name: str = "") -> bool:

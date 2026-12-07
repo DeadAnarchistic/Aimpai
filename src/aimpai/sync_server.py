@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from aimpai.db import HDD_MUSIC_DIR, TEMP_CACHE_DIR, get_connection
-from aimpai.ai_wave_bridge import TEMP_ID_OFFSET, trigger_pc_wave, collect_fresh_temp_tracks, promote_temp_track_to_library, register_session_feedback, ensure_recommender_running, stop_recommender, is_recommender_running
+from aimpai.ai_wave_bridge import TEMP_ID_OFFSET, DISCOVERY_ID_OFFSET, trigger_pc_wave, collect_fresh_temp_tracks, promote_temp_track_to_library, register_session_feedback, ensure_recommender_running, stop_recommender, is_recommender_running
 
 app = FastAPI(title="AimpAI Sync Server", version="1.0.0")
 
@@ -135,6 +135,7 @@ def get_sync_manifest():
 def get_temp_manifest():
     conn = get_connection()
     rows = conn.execute("SELECT id, artist, title, file_path, similarity_score FROM temp_tracks ORDER BY id DESC LIMIT 60").fetchall()
+    d_rows = conn.execute("SELECT id, artist, title, file_path, similarity_score FROM discovery_pool ORDER BY id DESC LIMIT 60").fetchall()
     conn.close()
     out = []
     for tid, art, tit, fpath, score in rows:
@@ -148,11 +149,29 @@ def get_temp_manifest():
                 "taste_weight": float(score or 0.85),
                 "play_count": 0,
             })
+    for did, art, tit, fpath, score in d_rows:
+        p = Path(fpath) if fpath else None
+        if p and p.exists():
+            out.append({
+                "id": DISCOVERY_ID_OFFSET + did,
+                "artist": art or "Unknown",
+                "title": tit or "Track",
+                "file_name": p.name,
+                "taste_weight": float(score or 0.85),
+                "play_count": 0,
+            })
     return {"tracks": out}
 
 
 @app.get("/api/sync/track/{track_id}", dependencies=[Depends(verify_token)])
 def download_track(track_id: int):
+    if track_id >= DISCOVERY_ID_OFFSET:
+        conn = get_connection()
+        row = conn.execute("SELECT file_path FROM discovery_pool WHERE id = ?", (track_id - DISCOVERY_ID_OFFSET,)).fetchone()
+        conn.close()
+        if not row or not row[0] or not Path(row[0]).exists():
+            raise HTTPException(status_code=404, detail="Discovery track not found")
+        return FileResponse(path=Path(row[0]), media_type="audio/mpeg", filename=Path(row[0]).name)
     if track_id >= TEMP_ID_OFFSET:
         conn = get_connection()
         row = conn.execute("SELECT file_path FROM temp_tracks WHERE id = ?", (track_id - TEMP_ID_OFFSET,)).fetchone()
@@ -209,6 +228,20 @@ class FeedbackRequest(BaseModel):
 def post_feedback(req: FeedbackRequest):
     conn = get_connection()
     cur = conn.cursor()
+    if req.action == "like" and req.track_id >= DISCOVERY_ID_OFFSET:
+        row = conn.execute("SELECT artist, title, file_path FROM discovery_pool WHERE id = ?", (req.track_id - DISCOVERY_ID_OFFSET,)).fetchone()
+        if row and row[2] and Path(row[2]).exists():
+            import shutil
+            HDD_MUSIC_DIR.mkdir(parents=True, exist_ok=True)
+            dst = HDD_MUSIC_DIR / Path(row[2]).name
+            if not dst.exists():
+                shutil.copy2(row[2], dst)
+            cur.execute("INSERT OR IGNORE INTO main_library (artist, title, file_path, status, taste_weight) VALUES (?, ?, ?, 'downloaded', 1.35)", (row[0], row[1], str(dst)))
+            conn.commit()
+        conn.close()
+        if row:
+            register_session_feedback(row[0], row[1], is_positive=True)
+        return {"status": "promoted_discovery"}
     if req.action == "like" and req.track_id >= TEMP_ID_OFFSET:
         row = conn.execute("SELECT artist, title, file_path FROM temp_tracks WHERE id = ?", (req.track_id - TEMP_ID_OFFSET,)).fetchone()
         conn.close()
@@ -427,3 +460,33 @@ def api_get_cover_image(artist: str = "", title: str = ""):
 if __name__ == "__main__":
     # Слушаем 0.0.0.0, чтобы сервер был доступен по локальному Wi-Fi и через Tailscale
     uvicorn.run("aimpai.sync_server:app", host="0.0.0.0", port=8765, reload=False)
+
+
+import json as _json
+from aimpai.vibe_worker import rebuild_daily_playlists
+
+
+@app.get("/api/playlists/daily", dependencies=[Depends(verify_token)])
+def get_daily_playlists():
+    conn = get_connection()
+    rows = conn.execute("SELECT slug, title, subtitle, track_items_json, updated_at FROM daily_playlists").fetchall()
+    conn.close()
+    if not rows:
+        rebuild_daily_playlists()
+        conn = get_connection()
+        rows = conn.execute("SELECT slug, title, subtitle, track_items_json, updated_at FROM daily_playlists").fetchall()
+        conn.close()
+    out = []
+    for slug, title, sub, items_json, upd in rows:
+        try:
+            items = _json.loads(items_json or "[]")
+        except Exception:
+            items = []
+        out.append({"slug": slug, "title": title, "subtitle": sub, "updated_at": upd, "tracks": items})
+    return {"playlists": out}
+
+
+@app.post("/api/playlists/rebuild", dependencies=[Depends(verify_token)])
+def force_rebuild_daily_playlists():
+    rebuild_daily_playlists()
+    return {"status": "ok"}

@@ -297,4 +297,53 @@ class SyncManager(private val context: Context, private val db: LocalDatabase) {
         }
         onProgress("Скачано в Music/AimpAI: $ok / ${list.size}")
     }
+
+    suspend fun fetchDailyPlaylists(baseUrl: String, token: String, forceRebuild: Boolean = false): List<DailyPlaylistUi> = withContext(Dispatchers.IO) {
+        try {
+            if (forceRebuild) {
+                val postReq = Request.Builder().url("$baseUrl/api/playlists/rebuild")
+                    .header("X-Sync-Token", token)
+                    .post("{}".toRequestBody("application/json".toMediaType())).build()
+                client.newCall(postReq).execute().close()
+            }
+            val req = Request.Builder().url("$baseUrl/api/playlists/daily")
+                .header("X-Sync-Token", token).get().build()
+            val body = client.newCall(req).execute().use { if (it.isSuccessful) it.body?.string() else null } ?: return@withContext emptyList()
+            val arr = JSONObject(body).optJSONArray("playlists") ?: return@withContext emptyList()
+            val result = mutableListOf<DailyPlaylistUi>()
+            for (i in 0 until arr.length()) {
+                val p = arr.getJSONObject(i)
+                val tArr = p.optJSONArray("tracks") ?: continue
+                val tList = mutableListOf<LocalTrack>()
+                for (j in 0 until tArr.length()) {
+                    val o = tArr.getJSONObject(j)
+                    val id = o.getInt("id")
+                    val art = o.optString("artist", "Unknown")
+                    val tit = o.optString("title", "Track")
+                    val fn = o.optString("file_name", "")
+                    val w = o.optDouble("taste_weight", 1.0).toFloat()
+                    db.upsertMetadata(id, art, tit, fn, w, 0, null)
+                    db.getAllTracks().find { it.id == id }?.let { tList.add(it) }
+                }
+                result.add(DailyPlaylistUi(
+                    slug = p.optString("slug"),
+                    title = p.optString("title"),
+                    subtitle = p.optString("subtitle"),
+                    updatedAt = p.optString("updated_at"),
+                    tracks = tList
+                ))
+            }
+            result
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
 }
+
+data class DailyPlaylistUi(
+    val slug: String,
+    val title: String,
+    val subtitle: String,
+    val updatedAt: String,
+    val tracks: List<LocalTrack>
+)

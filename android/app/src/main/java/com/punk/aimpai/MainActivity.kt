@@ -37,10 +37,10 @@ import java.io.File
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.navigationBarColor = android.graphics.Color.parseColor("#16181D")
-        window.statusBarColor = android.graphics.Color.parseColor("#16181D")
+        window.navigationBarColor = android.graphics.Color.parseColor("#111214")
+        window.statusBarColor = android.graphics.Color.parseColor("#111214")
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(background = BgDark, surface = CardDark, primary = AccentYellow, onPrimary = Color.Black, onBackground = TextPrimary, onSurface = TextPrimary)) {
+            AshPlayerTheme {
                 AimpMobileApp()
             }
         }
@@ -86,6 +86,9 @@ fun AimpMobileApp() {
     var remoteUrl by remember { mutableStateOf(prefs.getString("remote_url", "") ?: "") }
     var syncToken by remember { mutableStateOf(prefs.getString("sync_token", "aimpai_local_secret_2026") ?: "") }
     var maxCacheMb by remember { mutableIntStateOf(prefs.getInt("max_cache_mb", 1500)) }
+    var audioQuality by remember { mutableStateOf(prefs.getString("audio_quality", "high") ?: "high") }
+    var dailyPlaylists by remember { mutableStateOf<List<DailyPlaylistUi>>(emptyList()) }
+    var isLoadingPlaylists by remember { mutableStateOf(false) }
     var activeUrl by remember { mutableStateOf<String?>(null) }
     var isEngineRunning by remember { mutableStateOf(false) }
     var isEngineBusy by remember { mutableStateOf(false) }
@@ -104,7 +107,7 @@ fun AimpMobileApp() {
     LaunchedEffect(localUrl, remoteUrl) {
         while (true) {
             val res = syncManager.resolveActiveUrl(localUrl, remoteUrl)
-            activeUrl = res?.first
+            val wasOff = activeUrl == null; activeUrl = res?.first; if (wasOff && activeUrl != null && dailyPlaylists.isEmpty()) { scope.launch { dailyPlaylists = syncManager.fetchDailyPlaylists(activeUrl!!, syncToken); tracks = db.getAllTracks() } }
             if (!isEngineBusy && res != null) isEngineRunning = res.second
             delay(8000L)
         }
@@ -368,7 +371,7 @@ fun AimpMobileApp() {
                         Text(if (isServerOnline) (if (isEngineRunning) "ПК Онлайн • ИИ активен" else "ПК Онлайн • Шлюз готов") else "Офлайн-режим", fontSize = 11.sp, color = if (isServerOnline) OnlineGreen else TextSecondary)
                     }
                 }
-                IconButton(onClick = { showSyncDialog = true }) { Icon(Icons.Default.Sync, "Sync", tint = AccentYellow) }
+                IconButton(onClick = { selectedTab = 3 }) { Icon(Icons.Default.Tune, "Настройки", tint = AccentYellow) }
             }
         },
         bottomBar = {
@@ -388,8 +391,11 @@ fun AimpMobileApp() {
                     }
                 }
                 NavigationBar(containerColor = BgDark, tonalElevation = 0.dp) {
-                    NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 }, icon = { Icon(Icons.Default.QueueMusic, null) }, label = { Text("Коллекция") })
-                    NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 }, icon = { Icon(Icons.Default.Waves, null) }, label = { Text("Волна") })
+                    NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 }, icon = { Icon(Icons.Default.QueueMusic, null) }, label = { Text("Треки", fontSize = 10.sp) })
+                    NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 }, icon = { Icon(Icons.Default.Person, null) }, label = { Text("Артисты", fontSize = 10.sp) })
+                    NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 }, icon = { Icon(Icons.Default.Waves, null) }, label = { Text("Волна", fontSize = 10.sp) })
+                    NavigationBarItem(selected = selectedTab == 4, onClick = { selectedTab = 4 }, icon = { Icon(Icons.Default.AutoAwesome, null) }, label = { Text("Для тебя", fontSize = 10.sp) })
+                    NavigationBarItem(selected = selectedTab == 3, onClick = { selectedTab = 3 }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Настр.", fontSize = 10.sp) })
                 }
             }
         }
@@ -404,42 +410,37 @@ fun AimpMobileApp() {
                     { waveMode = "NONE"; playTrack(it) }, { startOfflineWave(it) }, { startAiWave("track", it) },
                     { tr -> scope.launch { syncManager.unlikeAndRemoveTrack(activeUrl, syncToken, tr); tracks = db.getAllTracks(); if (currentTrack?.id == tr.id) currentTrack = tracks.find { it.id == tr.id } } },
                     { tr -> scope.launch { bulkDownloadStatus = "Скачивание: ${tr.title}..."; val ok = syncManager.exportTrackToPublicMusic(activeUrl, syncToken, tr); bulkDownloadStatus = if (ok) "Скачано в Music/AimpAI: ${tr.title}" else "Не удалось скачать" } })
-                1 -> WaveTab(waveMode, waveLabel, isServerOnline, isEngineRunning, isEngineBusy,
+                4 -> ForYouTab(dailyPlaylists, isLoadingPlaylists, isServerOnline,
+                    { activeUrl?.let { u -> scope.launch { isLoadingPlaylists = true; dailyPlaylists = syncManager.fetchDailyPlaylists(u, syncToken, true); tracks = db.getAllTracks(); isLoadingPlaylists = false } } },
+                    { pl, startTr -> if (pl.tracks.isNotEmpty()) { waveMode = "NONE"; waveLabel = pl.title; aiQueue = pl.tracks; val first = startTr ?: pl.tracks.first(); playTrack(first); prefetchQueueHead(pl.tracks) } })
+                1 -> ArtistsTab(tracks, isServerOnline,
+                    { art -> selectedArtist = art; listFilter = 0; selectedTab = 0 },
+                    { tr -> startAiWave("track", tr) })
+                2 -> WaveTab(waveMode, waveLabel, isServerOnline, isEngineRunning, isEngineBusy,
                     { en -> activeUrl?.let { u -> scope.launch { isEngineBusy = true; isEngineRunning = en; val ok = syncManager.setAiEngineState(u, syncToken, en); isEngineRunning = ok; delay(1200L); isEngineBusy = false } } },
                     isLoadingAi, aiQueue, cacheMb, pinnedMb, maxCacheMb, bulkDownloadStatus,
                     { mb -> maxCacheMb = mb; prefs.edit().putInt("max_cache_mb", mb).apply(); syncManager.enforceCacheLimit(mb); tracks = db.getAllTracks() },
                     { syncManager.enforceCacheLimit(0); tracks = db.getAllTracks() }, { saveAllToCache() }, { downloadAllToMusic() },
                     { startAiWave("general") }, { startOfflineWave(null) },
                     { waveMode = "NONE"; waveLabel = "Волна выключена"; aiQueue = emptyList(); activeUrl?.let { u -> scope.launch { isEngineBusy = true; isEngineRunning = syncManager.setAiEngineState(u, syncToken, false); isEngineBusy = false } } })
+                3 -> SettingsTab(
+                    localUrl, { localUrl = it }, remoteUrl, { remoteUrl = it }, syncToken, { syncToken = it },
+                    isSyncing, syncStatus, {
+                        prefs.edit().putString("server_url", localUrl).putString("remote_url", remoteUrl).putString("sync_token", syncToken).apply()
+                        scope.launch {
+                            isSyncing = true
+                            val res = syncManager.resolveActiveUrl(localUrl, remoteUrl)
+                            val wasOff = activeUrl == null; activeUrl = res?.first; if (wasOff && activeUrl != null && dailyPlaylists.isEmpty()) { scope.launch { dailyPlaylists = syncManager.fetchDailyPlaylists(activeUrl!!, syncToken); tracks = db.getAllTracks() } }; isEngineRunning = res?.second ?: false
+                            syncStatus = if (activeUrl == null) "Сервер недоступен" else syncManager.syncCatalogWithPc(activeUrl!!, syncToken) { syncStatus = it }.getOrElse { "Ошибка: ${it.message}" }
+                            tracks = db.getAllTracks(); isSyncing = false
+                        }
+                    },
+                    audioQuality, { q -> audioQuality = q; prefs.edit().putString("audio_quality", q).apply() },
+                    cacheMb, pinnedMb, maxCacheMb, bulkDownloadStatus, isServerOnline,
+                    { mb -> maxCacheMb = mb; prefs.edit().putInt("max_cache_mb", mb).apply(); syncManager.enforceCacheLimit(mb); tracks = db.getAllTracks() },
+                    { syncManager.enforceCacheLimit(0); tracks = db.getAllTracks() }, { saveAllToCache() }, { downloadAllToMusic() }
+                )
             }
         }
-    }
-
-    if (showSyncDialog) {
-        AlertDialog(
-            onDismissRequest = { if (!isSyncing) showSyncDialog = false },
-            title = { Text("Подключение и каталог", color = AccentYellow) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = localUrl, onValueChange = { localUrl = it }, label = { Text("Локальный Wi-Fi") }, singleLine = true)
-                    OutlinedTextField(value = remoteUrl, onValueChange = { remoteUrl = it }, label = { Text("Внешний адрес (туннель)") }, singleLine = true)
-                    OutlinedTextField(value = syncToken, onValueChange = { syncToken = it }, label = { Text("Токен") }, singleLine = true)
-                    if (syncStatus.isNotEmpty()) Text(syncStatus, fontSize = 12.sp, color = AccentYellow)
-                }
-            },
-            confirmButton = {
-                Button(enabled = !isSyncing, onClick = {
-                    prefs.edit().putString("server_url", localUrl).putString("remote_url", remoteUrl).putString("sync_token", syncToken).apply()
-                    scope.launch {
-                        isSyncing = true
-                        val res = syncManager.resolveActiveUrl(localUrl, remoteUrl)
-                        activeUrl = res?.first; isEngineRunning = res?.second ?: false
-                        syncStatus = if (activeUrl == null) "Сервер недоступен" else syncManager.syncCatalogWithPc(activeUrl!!, syncToken) { syncStatus = it }.getOrElse { "Ошибка: ${it.message}" }
-                        tracks = db.getAllTracks(); isSyncing = false
-                    }
-                }) { Text("Синхронизировать") }
-            },
-            dismissButton = { TextButton(enabled = !isSyncing, onClick = { showSyncDialog = false }) { Text("Закрыть") } }
-        )
     }
 }

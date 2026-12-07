@@ -92,6 +92,39 @@ def get_connection() -> sqlite3.Connection:
     if "session_skips" not in w_cols:
         cur.execute("ALTER TABLE wave_state ADD COLUMN session_skips TEXT DEFAULT '[]'")
 
+    if "genre" not in m_cols:
+        cur.execute("ALTER TABLE main_library ADD COLUMN genre TEXT DEFAULT ''")
+    if "release_year" not in m_cols:
+        cur.execute("ALTER TABLE main_library ADD COLUMN release_year INTEGER DEFAULT 0")
+    if "vibe_cluster" not in m_cols:
+        cur.execute("ALTER TABLE main_library ADD COLUMN vibe_cluster INTEGER DEFAULT 0")
+
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS discovery_pool (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            artist TEXT NOT NULL,
+            title TEXT NOT NULL,
+            file_path TEXT,
+            embedding BLOB,
+            genre TEXT DEFAULT '',
+            release_year INTEGER DEFAULT 0,
+            vibe_cluster INTEGER DEFAULT 0,
+            similarity_score REAL DEFAULT 0.85,
+            used_count INTEGER DEFAULT 0,
+            added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(artist, title)
+        )
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS daily_playlists (
+            slug TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            subtitle TEXT DEFAULT '',
+            track_items_json TEXT DEFAULT '[]',
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
     conn.commit()
     return conn
 

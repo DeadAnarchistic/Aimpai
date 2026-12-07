@@ -421,6 +421,11 @@ def download_and_score(candidates: list[dict], target_vec: np.ndarray | None, se
             conn.commit()
             conn.close()
             cleanup_temp_cache()
+            try:
+                from aimpai.vibe_worker import harvest_temp_to_discovery
+                harvest_temp_to_discovery()
+            except Exception:
+                pass
             added += 1
             print(f"   -> Добавлено [{int(score*100)}%]: {artist} - {title}", flush=True)
         else:

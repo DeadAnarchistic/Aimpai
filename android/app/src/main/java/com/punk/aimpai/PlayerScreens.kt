@@ -22,13 +22,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-val BgDark = Color(0xFF16181D)
-val CardDark = Color(0xFF21242C)
-val AccentYellow = Color(0xFFF5C518)
-val TextPrimary = Color(0xFFF0F2F5)
-val TextSecondary = Color(0xFF9AA0A6)
-val OnlineGreen = Color(0xFF4CAF50)
-val OfflineGray = Color(0xFF757575)
 
 fun formatTime(ms: Long): String {
     val s = (ms / 1000).coerceAtLeast(0L)
@@ -130,7 +123,7 @@ fun TracksTab(
                 var menuOpen by remember { mutableStateOf(false) }
                 val isCur = currentTrack?.id == tr.id
                 val canPlay = tr.isDownloaded || isServerOnline
-                Surface(modifier = Modifier.fillMaxWidth().clickable(enabled = canPlay) { onPlayTrack(tr) }, shape = RoundedCornerShape(10.dp), color = if (isCur) Color(0xFF2C313C) else CardDark) {
+                Surface(modifier = Modifier.fillMaxWidth().clickable(enabled = canPlay) { onPlayTrack(tr) }, shape = RoundedCornerShape(10.dp), color = if (isCur) AshSurfaceElevated else CardDark) {
                     Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -175,7 +168,7 @@ fun WaveTab(
                     }
                     Switch(checked = isEngineRunning, enabled = isServerOnline && !isEngineBusy, onCheckedChange = onToggleEngine)
                 }
-                HorizontalDivider(color = Color(0xFF2E323D))
+                HorizontalDivider(color = AshBorder)
                 Text("Активная волна: $waveLabel", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AccentYellow)
                 if (waveMode != "NONE") OutlinedButton(onClick = onStopWave) { Text("Остановить волну", color = TextPrimary) }
             }
@@ -233,7 +226,13 @@ fun PlayerSheetContent(
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onCollapse) { Icon(Icons.Default.KeyboardArrowDown, "Collapse", modifier = Modifier.size(32.dp), tint = TextPrimary) }
-            Text(waveLabel ?: "Сейчас играет", modifier = Modifier.weight(1f), fontSize = 12.sp, color = AccentYellow, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.weight(1f)) {
+                Text(waveLabel ?: "Сейчас играет", fontSize = 12.sp, color = AccentYellow, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (currentTrack != null) {
+                    val isDisc = currentTrack.id >= 1_000_000 && !currentTrack.isPinned
+                    Text(if (isDisc) "НАХОДКА ЭФИРА" else "КОЛЛЕКЦИЯ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (isDisc) StaticCyan else TextSecondary)
+                }
+            }
         }
         val ctx = LocalContext.current
         var coverBmp by remember(currentTrack?.id) { mutableStateOf<Bitmap?>(null) }
