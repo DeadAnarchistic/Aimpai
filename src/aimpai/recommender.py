@@ -9,7 +9,7 @@ import librosa
 import torch
 from transformers import ClapModel, ClapProcessor
 from aimpai.db import get_connection, TEMP_CACHE_DIR, cleanup_temp_cache
-from aimpai.fetcher import fetch_track, get_ytm_radio_candidates
+from aimpai.fetcher import fetch_track, get_ytm_radio_candidates, get_itunes_genre, get_artist_top_tracks, get_itunes_genre, get_artist_top_tracks
 
 os.environ["HF_HUB_DISABLE_IMPLICIT_TOKEN"] = "1"
 OLLAMA_MODEL = "gemma4:e2b"
@@ -103,7 +103,7 @@ def get_era_profile(audio_vec: np.ndarray) -> tuple[np.ndarray, str]:
 
 def get_audio_embedding(file_path: str) -> np.ndarray | None:
     try:
-        y, _ = librosa.load(file_path, sr=48000, offset=20.0, duration=25.0, mono=True)
+        y, _ = librosa.load(file_path, sr=48000, offset=25.0, duration=12.0, mono=True)
         if len(y) < 48000 * 5:
             return None
         inputs = processor(audio=y, sampling_rate=48000, return_tensors="pt")
@@ -208,6 +208,62 @@ def parse_gemma_tracks(raw_text: str) -> list[dict]:
                 artist, title = clean.split(sep, 1)
                 tracks.append({"artist": artist.strip(), "title": title.strip()})
                 break
+    return tracks
+
+
+CLASSIC_RU_ROCK = {
+    "сплин", "король и шут", "земфира", "би2", "би-2", "ддт", "кино", "ария",
+    "наутилус помпилиус", "мумий тролль", "агата кристи", "чайф", "алиса",
+    "пикник", "ночные снайперы", "чиж", "смысловые галлюцинации", "танцы минус",
+    "звери", "жуки", "ляпис трубецкой", "сектор газа", "гражданская оборона"
+}
+
+
+def _is_classic_ru_rock_artist(artist: str) -> bool:
+    low = re.sub(r"[^a-zа-яё0-9]+", "", (artist or "").lower())
+    return any(re.sub(r"[^a-zа-яё0-9]+", "", c) == low for c in CLASSIC_RU_ROCK)
+
+
+def _matches_seed_language(seed_is_ru: bool, artist: str, title: str) -> bool:
+    cand_is_ru = is_russian_text(f"{artist} {title}")
+    return cand_is_ru if seed_is_ru else (not cand_is_ru)
+
+
+def ask_gemma_similar_artists(seed_artist: str, seed_title: str, genre_hint: str, likes_txt: str, skips_txt: str, seed_is_ru: bool = True) -> list[dict]:
+    lang_instr = (
+        "СТРОГО ТОЛЬКО русскоязычные исполнители из России/СНГ, поющие на русском языке! Никаких западных/англоязычных групп!\n"
+        if seed_is_ru else
+        "STRICTLY ONLY English-speaking / international artists! No Russian artists!\n"
+    )
+    prompt = (
+        f"Исполнитель: {_sanitize_prompt_text(seed_artist)}, трек: {_sanitize_prompt_text(seed_title)} ({genre_hint}).\n"
+        + lang_instr
+        + "Назови 7 других исполнителей/групп в том же поджанре, темпе и настроении (без тяжелого дэт/ню-метала и без классики 90-х вроде КиШ/Сплин/Би-2).\n"
+        + (f"В сессии понравились: {_sanitize_prompt_text(likes_txt)}.\n" if likes_txt else "")
+        + (f"Не предлагать похожее на: {_sanitize_prompt_text(skips_txt)}.\n" if skips_txt else "")
+        + 'Верни JSON строго формата: {"artists": ["Артист 1", "Артист 2", ...]}'
+    )
+    tracks = []
+    try:
+        resp = ollama.chat(
+            model=OLLAMA_MODEL,
+            keep_alive="30s",
+            format="json",
+            messages=[{"role": "user", "content": prompt}],
+            think=False,
+            options={"num_predict": 140, "temperature": 0.65}
+        )
+        data = json.loads(resp.get("message", {}).get("content") or "{}")
+        artists = [str(a).strip() for a in data.get("artists", []) if str(a).strip()]
+        random.shuffle(artists)
+        for art in artists[:6]:
+            if _is_classic_ru_rock_artist(art) and not _is_classic_ru_rock_artist(seed_artist):
+                continue
+            real_tracks = [t for t in get_artist_top_tracks(art, limit=4) if _matches_seed_language(seed_is_ru, t["artist"], t["title"])]
+            if real_tracks:
+                tracks.append(random.choice(real_tracks))
+    except Exception as e:
+        print(f"[AI-Wave] Ошибка подбора артистов Gemma: {e}", flush=True)
     return tracks
 
 
@@ -329,10 +385,12 @@ def download_and_score(candidates: list[dict], target_vec: np.ndarray | None, se
                 era_score = max(0.0, min(1.0, (float(np.dot(target_era_vec, cand_era_vec)) + 1.0) / 2.0))
 
                 score = 0.50 * audio_score + 0.20 * mood_score + 0.15 * genre_score + 0.15 * era_score
-                if genre_score < 0.42:
-                    score *= 0.65
-                if target_era_label != cand_era_label and era_score < 0.45:
-                    score *= 0.75
+                if genre_score < 0.48:
+                    score *= 0.55
+                if target_mood_label != cand_mood_label and mood_score < 0.48:
+                    score *= 0.60
+                if target_era_label != cand_era_label and era_score < 0.52:
+                    score *= 0.55
                 if recent_art_cnt == 1:
                     score -= 0.15
                 if dislike_mat is not None:
@@ -411,17 +469,20 @@ def main():
                     _, det_era = get_era_profile(target_vec)
                     audio_hint = f"Жанр: {det_genre}, Настроение: {det_mood}, Эпоха: {det_era}. "
 
+                if not _is_classic_ru_rock_artist(s_artist):
+                    ytm_cands = [c for c in ytm_cands if not _is_classic_ru_rock_artist(c["artist"])]
+                it_genre = get_itunes_genre(s_artist, s_title)
+                full_hint = f"{audio_hint} iTunes жанр: {it_genre}".strip()
+                seed_is_ru = is_russian_text(f"{s_artist} {s_title}")
+                ytm_cands = [c for c in ytm_cands if _matches_seed_language(seed_is_ru, c["artist"], c["title"])]
+                if not _is_classic_ru_rock_artist(s_artist):
+                    ytm_cands = [c for c in ytm_cands if not _is_classic_ru_rock_artist(c["artist"])]
+                it_genre = get_itunes_genre(s_artist, s_title)
+                full_hint = f"{audio_hint} iTunes жанр: {it_genre}".strip()
                 likes_txt = ", ".join(f"{x['artist']} - {x['title']}" for x in sess_likes)
                 skips_txt = ", ".join(f"{x['artist']} - {x['title']}" for x in sess_skips)
-                lang_rule = "Подбирай ТОЛЬКО русскоязычных исполнителей. " if is_russian_text(f"{s_artist} {s_title}") else ""
-                prompt = (
-                    f"Стартовый трек: {_sanitize_prompt_text(s_artist)} - {_sanitize_prompt_text(s_title)}. {audio_hint}{lang_rule}"
-                    + (f"В этой сессии уже понравились: {_sanitize_prompt_text(likes_txt)}. " if likes_txt else "")
-                    + (f"Не предлагай похожее на пропущенные: {_sanitize_prompt_text(skips_txt)}. " if skips_txt else "")
-                    + 'Выдели общий музыкальный вайб и верни JSON строго формата: {"vibe": "описание", "tracks": [{"artist": "...", "title": "..."}]} (6 треков, без каверов).'
-                )
                 llm_cands = [
-                    c for c in ask_gemma_json(prompt)
+                    c for c in ask_gemma_similar_artists(s_artist, s_title, full_hint, likes_txt, skips_txt, seed_is_ru=seed_is_ru)
                     if _norm_key(c["artist"], c["title"]) not in SEEN_CANDIDATES
                 ]
 
@@ -431,7 +492,7 @@ def main():
                     c.close()
                     return (not res[0]) or (res[1] != s_artist) or (res[2] != s_title)
 
-                merged = _interleave(ytm_cands, llm_cands)
+                merged = _interleave(llm_cands, ytm_cands)
                 download_and_score(merged, target_vec, f"По треку: {s_artist} - {s_title}", "track", stop_track_wave, min_score=0.42)
             time.sleep(2)
             continue

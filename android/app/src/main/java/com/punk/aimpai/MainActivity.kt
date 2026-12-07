@@ -96,6 +96,7 @@ fun AimpMobileApp() {
     var controller by remember { mutableStateOf<MediaController?>(null) }
     var playJob by remember { mutableStateOf<Job?>(null) }
     var isFetchingMoreQueue by remember { mutableStateOf(false) }
+    var prefetchJob by remember { mutableStateOf<Job?>(null) }
 
     val isServerOnline = activeUrl != null
     val collectionTracks = remember(tracks) { tracks.filter { it.isPinned } }
@@ -122,9 +123,11 @@ fun AimpMobileApp() {
 
     fun prefetchQueueHead(queueSnapshot: List<LocalTrack>) {
         val url = activeUrl ?: return
-        val toPrefetch = queueSnapshot.take(2).filter { !it.isDownloaded }
+        val curId = currentTrack?.id
+        val toPrefetch = queueSnapshot.filter { it.id != curId && !it.isDownloaded }.take(2)
         if (toPrefetch.isEmpty()) return
-        scope.launch {
+        prefetchJob?.cancel()
+        prefetchJob = scope.launch {
             for (item in toPrefetch) {
                 val fresh = db.getAllTracks().find { it.id == item.id } ?: item
                 if (!fresh.isDownloaded) {
@@ -138,7 +141,7 @@ fun AimpMobileApp() {
     }
 
     fun refillAiQueueIfNeeded(currentQueue: List<LocalTrack>) {
-        if (waveMode != "AI_SERVER" || isFetchingMoreQueue || currentQueue.size > 4) return
+        if (waveMode != "AI_SERVER" || isFetchingMoreQueue || currentQueue.size > 6) return
         val url = activeUrl ?: return
         scope.launch {
             isFetchingMoreQueue = true

@@ -229,8 +229,34 @@ def build_ai_wave(req: WaveRequest):
     w_type = "track" if req.mode == "track" else "general"
     lbl, _ = trigger_pc_wave(w_type, req.seed_track_id)
     excl = set(req.recent_ids) | set(req.disliked_ids)
-    fresh = collect_fresh_temp_tracks(w_type, exclude_virtual_ids=excl, limit=req.limit, wait_sec=28.0)
+    fresh = collect_fresh_temp_tracks(w_type, exclude_virtual_ids=excl, limit=req.limit, wait_sec=4.0 if len(req.recent_ids) <= 1 else 2.5)
     ids = [x["id"] for x in fresh]
+    if not ids and len(req.recent_ids) <= 2:
+        conn = get_connection()
+        rows = conn.execute(
+            "SELECT id, embedding, COALESCE(taste_weight, 1.0) FROM main_library WHERE status = 'downloaded' AND embedding IS NOT NULL"
+        ).fetchall()
+        conn.close()
+        by_id = {}
+        for tid, blob, w in rows:
+            arr = np.frombuffer(blob, dtype=np.float32)
+            if arr.shape == (512,) and np.linalg.norm(arr) > 1e-8:
+                by_id[tid] = (arr / np.linalg.norm(arr), float(w))
+        target = by_id[req.seed_track_id][0] if (req.seed_track_id in by_id) else None
+        if target is None and by_id:
+            vecs = [v for v, _ in by_id.values()]
+            wts = [w for _, w in by_id.values()]
+            avg = np.average(vecs, axis=0, weights=wts)
+            if np.linalg.norm(avg) > 1e-8:
+                target = avg / np.linalg.norm(avg)
+        if target is not None:
+            scored = []
+            for tid, (vec, _) in by_id.items():
+                if tid in excl or tid == req.seed_track_id:
+                    continue
+                scored.append((float(np.dot(target, vec)), tid))
+            scored.sort(reverse=True)
+            ids = [tid for _, tid in scored[:2]]
     return WaveResponse(mode=req.mode, label=lbl, track_ids=ids)
     conn = get_connection()
     cur = conn.cursor()
