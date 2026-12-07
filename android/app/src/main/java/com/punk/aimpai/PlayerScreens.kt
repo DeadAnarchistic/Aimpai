@@ -48,7 +48,9 @@ fun TracksTab(
     onAiWave: (LocalTrack) -> Unit, onUnlikeTrack: (LocalTrack) -> Unit,
     onExportTrackToMusic: (LocalTrack) -> Unit
 ) {
-    val collection = remember(tracks) { tracks.filter { it.isPinned } }
+    val collection = remember(tracks) {
+        tracks.filter { it.isPinned }.distinctBy { "${it.artist.trim().lowercase()}|${it.title.trim().lowercase()}" }
+    }
     val artistsWithCount = remember(collection) {
         collection.groupBy { it.artist.trim().ifEmpty { "Неизвестный" } }
             .map { (art, list) -> art to list.size }

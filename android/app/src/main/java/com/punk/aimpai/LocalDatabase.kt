@@ -6,7 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.io.File
 
-class LocalDatabase(context: Context) : SQLiteOpenHelper(context, "aimpai_mobile.db", null, 2) {
+class LocalDatabase(context: Context) : SQLiteOpenHelper(context, "aimpai_mobile.db", null, 3) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""
@@ -31,6 +31,10 @@ class LocalDatabase(context: Context) : SQLiteOpenHelper(context, "aimpai_mobile
             db.execSQL("ALTER TABLE tracks ADD COLUMN is_pinned INTEGER DEFAULT 0")
             db.execSQL("ALTER TABLE tracks ADD COLUMN last_accessed INTEGER DEFAULT 0")
         }
+        if (oldV < 3) {
+            db.execSQL("UPDATE tracks SET is_pinned = 0 WHERE id >= 1000000 AND taste_weight < 1.25")
+            db.execSQL("DELETE FROM tracks WHERE id >= 1000000 AND EXISTS (SELECT 1 FROM tracks t2 WHERE t2.id < 1000000 AND LOWER(t2.artist) = LOWER(tracks.artist) AND LOWER(t2.title) = LOWER(tracks.title))")
+        }
     }
 
     fun getAllTracks(): List<LocalTrack> {
@@ -50,14 +54,28 @@ class LocalDatabase(context: Context) : SQLiteOpenHelper(context, "aimpai_mobile
     }
 
     fun upsertMetadata(id: Int, artist: String, title: String, fileName: String, weight: Float, pcount: Int, emb: FloatArray?) {
-        val cur = readableDatabase.rawQuery("SELECT local_path, is_pinned, last_accessed FROM tracks WHERE id = ?", arrayOf(id.toString()))
         var path = ""; var pinned = 0; var accessed = 0L
-        cur.use { if (it.moveToFirst()) { path = it.getString(0) ?: ""; pinned = it.getInt(1); accessed = it.getLong(2) } }
-        val isCollection = if (id < 1_000_000 || weight >= 1.3f) 1 else pinned
+        readableDatabase.rawQuery("SELECT local_path, is_pinned, last_accessed FROM tracks WHERE id = ?", arrayOf(id.toString())).use {
+            if (it.moveToFirst()) { path = it.getString(0) ?: ""; pinned = it.getInt(1); accessed = it.getLong(2) }
+        }
+        if (id < 1_000_000) {
+            readableDatabase.rawQuery(
+                "SELECT id, local_path FROM tracks WHERE id >= 1000000 AND LOWER(artist) = LOWER(?) AND LOWER(title) = LOWER(?)",
+                arrayOf(artist, title)
+            ).use { dup ->
+                while (dup.moveToNext()) {
+                    val dupId = dup.getInt(0)
+                    val dupPath = dup.getString(1) ?: ""
+                    if (path.isEmpty() && dupPath.isNotEmpty() && File(dupPath).exists()) path = dupPath
+                    writableDatabase.delete("tracks", "id = ?", arrayOf(dupId.toString()))
+                }
+            }
+        }
+        val inCollection = if (id < 1_000_000) 1 else if (weight >= 1.25f) 1 else 0
         val v = ContentValues().apply {
             put("id", id); put("artist", artist); put("title", title); put("file_name", fileName)
             put("local_path", path); put("taste_weight", weight); put("play_count", pcount)
-            put("is_pinned", isCollection); put("last_accessed", accessed)
+            put("is_pinned", if (inCollection == 1) 1 else pinned); put("last_accessed", accessed)
             if (emb != null) put("embedding", VectorUtils.floatArrayToBytes(emb))
         }
         writableDatabase.insertWithOnConflict("tracks", null, v, SQLiteDatabase.CONFLICT_REPLACE)
@@ -87,8 +105,9 @@ class LocalDatabase(context: Context) : SQLiteOpenHelper(context, "aimpai_mobile
     }
 
     fun unpinAndDeleteCache(id: Int) {
-        val cur = readableDatabase.rawQuery("SELECT local_path FROM tracks WHERE id = ?", arrayOf(id.toString()))
-        cur.use { if (it.moveToFirst()) { val p = it.getString(0); if (!p.isNullOrEmpty()) File(p).delete() } }
+        readableDatabase.rawQuery("SELECT local_path FROM tracks WHERE id = ?", arrayOf(id.toString())).use {
+            if (it.moveToFirst()) { val p = it.getString(0); if (!p.isNullOrEmpty()) File(p).delete() }
+        }
         if (id >= 1_000_000) {
             writableDatabase.delete("tracks", "id = ?", arrayOf(id.toString()))
         } else {
@@ -98,8 +117,9 @@ class LocalDatabase(context: Context) : SQLiteOpenHelper(context, "aimpai_mobile
     }
 
     fun removeLocalFileOnly(id: Int) {
-        val cur = readableDatabase.rawQuery("SELECT local_path FROM tracks WHERE id = ?", arrayOf(id.toString()))
-        cur.use { if (it.moveToFirst()) { val p = it.getString(0); if (!p.isNullOrEmpty()) File(p).delete() } }
+        readableDatabase.rawQuery("SELECT local_path FROM tracks WHERE id = ?", arrayOf(id.toString())).use {
+            if (it.moveToFirst()) { val p = it.getString(0); if (!p.isNullOrEmpty()) File(p).delete() }
+        }
         val v = ContentValues().apply { put("local_path", "") }
         writableDatabase.update("tracks", v, "id = ?", arrayOf(id.toString()))
     }

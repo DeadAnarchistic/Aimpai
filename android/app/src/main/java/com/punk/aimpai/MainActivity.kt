@@ -222,7 +222,20 @@ fun AimpMobileApp() {
         waveTargetVec = WaveEngine.blendPositive(waveTargetVec, t.embedding, 0.35f)
         activeUrl?.let { url -> scope.launch {
             syncManager.sendFeedback(url, syncToken, t.id, "like")
-            if (!t.isDownloaded) { syncManager.downloadTrackToCache(url, syncToken, t, pin = true, maxCacheMb = maxCacheMb); tracks = db.getAllTracks(); currentTrack = tracks.find { it.id == t.id } }
+            if (t.id >= 1_000_000) {
+                syncManager.syncCatalogWithPc(url, syncToken) { }
+                tracks = db.getAllTracks()
+                val promoted = tracks.find { it.id < 1_000_000 && it.artist.equals(t.artist, true) && it.title.equals(t.title, true) }
+                if (promoted != null) {
+                    if (!promoted.isDownloaded) syncManager.downloadTrackToCache(url, syncToken, promoted, pin = true, maxCacheMb = maxCacheMb)
+                    tracks = db.getAllTracks()
+                    currentTrack = tracks.find { it.id == promoted.id } ?: promoted
+                }
+            } else if (!t.isDownloaded) {
+                syncManager.downloadTrackToCache(url, syncToken, t, pin = true, maxCacheMb = maxCacheMb)
+                tracks = db.getAllTracks()
+                currentTrack = tracks.find { it.id == t.id }
+            }
         } }
     }
 
