@@ -239,7 +239,8 @@ fun AimpMobileApp() {
 
     @OptIn(ExperimentalMaterial3Api::class)
     if (isPlayerSheetOpen && currentTrack != null) {
-        ModalBottomSheet(onDismissRequest = { isPlayerSheetOpen = false }, containerColor = BgDark, dragHandle = null) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(onDismissRequest = { isPlayerSheetOpen = false }, sheetState = sheetState, containerColor = BgDark, dragHandle = null) {
             PlayerSheetContent(
                 currentTrack, isPlaying, positionMs, durationMs, shuffleEnabled, repeatMode,
                 if (waveMode == "NONE") null else waveLabel, isServerOnline, isLoadingAi, activeUrl, syncToken,
