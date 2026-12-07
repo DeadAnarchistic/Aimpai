@@ -70,7 +70,7 @@ fun TracksTab(
         )
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = listFilter == 0, onClick = { onChangeFilter(0) }, label = { Text("Моя коллекция (${collection.size})") })
-            FilterChip(selected = listFilter == 1, enabled = true, onClick = { onChangeFilter(1); if (searchQuery.isNotBlank()) onSearchOnline() }, label = { Text("🌐 В сети") })
+            FilterChip(selected = listFilter == 1, enabled = true, onClick = { onChangeFilter(1); if (searchQuery.isNotBlank()) onSearchOnline() }, leadingIcon = { Icon(Icons.Default.Language, null, tint = StaticCyan, modifier = Modifier.size(16.dp)) }, label = { Text("В сети") })
             Spacer(Modifier.weight(1f))
             if (listFilter == 0) {
                 Box {
@@ -124,10 +124,9 @@ fun TracksTab(
                         Box {
                             IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "Menu", tint = TextSecondary) }
                             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                                DropdownMenuItem(text = { Text("✨ ИИ-волна от трека") }, enabled = isServerOnline, onClick = { menuOpen = false; onAiWave(tr) })
-                                DropdownMenuItem(text = { Text("🌊 Офлайн-волна от трека") }, enabled = tr.isDownloaded, onClick = { menuOpen = false; onOfflineWave(tr) })
-                                DropdownMenuItem(text = { Text("⬇ Скачать в Music") }, enabled = tr.isDownloaded || isServerOnline, onClick = { menuOpen = false; onExportTrackToMusic(tr) })
-                                DropdownMenuItem(text = { Text("💔 Убрать из коллекции") }, onClick = { menuOpen = false; onUnlikeTrack(tr) })
+                                DropdownMenuItem(leadingIcon = { Icon(Icons.Default.GraphicEq, null, tint = AccentYellow, modifier = Modifier.size(18.dp)) }, text = { Text("Волна от трека") }, enabled = tr.isDownloaded, onClick = { menuOpen = false; onOfflineWave(tr) })
+                                DropdownMenuItem(leadingIcon = { Icon(Icons.Default.Download, null, tint = StaticCyan, modifier = Modifier.size(18.dp)) }, text = { Text("Скачать в Music") }, enabled = tr.isDownloaded || isServerOnline, onClick = { menuOpen = false; onExportTrackToMusic(tr) })
+                                DropdownMenuItem(leadingIcon = { Icon(Icons.Default.HeartBroken, null, tint = DangerRust, modifier = Modifier.size(18.dp)) }, text = { Text("Убрать из коллекции") }, onClick = { menuOpen = false; onUnlikeTrack(tr) })
                             }
                         }
                     }

@@ -57,6 +57,7 @@ fun AimpMobileApp() {
 
     var tracks by remember { mutableStateOf(db.getAllTracks()) }
     var selectedTab by remember { mutableIntStateOf(0) }
+    var forYouResetTick by remember { mutableIntStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
     var listFilter by remember { mutableIntStateOf(0) }
     var selectedArtist by remember { mutableStateOf<String?>(null) }
@@ -407,7 +408,7 @@ fun AimpMobileApp() {
                     NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 }, icon = { Icon(Icons.Default.Album, null) }, label = { Text("Треки", fontSize = 10.sp) })
                     NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 }, icon = { Icon(Icons.Default.Headphones, null) }, label = { Text("Артисты", fontSize = 10.sp) })
                     NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 }, icon = { Icon(Icons.Default.GraphicEq, null) }, label = { Text("Волна", fontSize = 10.sp) })
-                    NavigationBarItem(selected = selectedTab == 4, onClick = { selectedTab = 4 }, icon = { Icon(Icons.Default.Radio, null) }, label = { Text("Для тебя", fontSize = 10.sp) })
+                    NavigationBarItem(selected = selectedTab == 4, onClick = { if (selectedTab == 4) forYouResetTick++; selectedTab = 4 }, icon = { Icon(Icons.Default.Radio, null) }, label = { Text("Для тебя", fontSize = 10.sp) })
                 }
             }
         }
@@ -422,7 +423,7 @@ fun AimpMobileApp() {
                     { waveMode = "NONE"; playTrack(it) }, { startOfflineWave(it) }, { startAiWave("track", it) },
                     { tr -> scope.launch { syncManager.unlikeAndRemoveTrack(activeUrl, syncToken, tr); tracks = db.getAllTracks(); if (currentTrack?.id == tr.id) currentTrack = tracks.find { it.id == tr.id } } },
                     { tr -> scope.launch { bulkDownloadStatus = "Скачивание: ${tr.title}..."; val ok = syncManager.exportTrackToPublicMusic(activeUrl, syncToken, tr); bulkDownloadStatus = if (ok) "Скачано в Music/AimpAI: ${tr.title}" else "Не удалось скачать" } })
-                4 -> ForYouTab(dailyPlaylists, isLoadingPlaylists, isServerOnline,
+                4 -> ForYouTab(dailyPlaylists, isLoadingPlaylists, forYouResetTick,
                     { scope.launch { isLoadingPlaylists = true; val u = activeUrl; val res = if (u != null) syncManager.fetchDailyPlaylists(u, syncToken, true) else emptyList(); tracks = db.getAllTracks(); dailyPlaylists = res.ifEmpty { OfflinePlaylistEngine.loadOrGenerateOffline(context, tracks, forceNew = true) }; isLoadingPlaylists = false } },
                     { pl, startTr -> if (pl.tracks.isNotEmpty()) { waveMode = "PLAYLIST"; waveLabel = pl.title; aiQueue = pl.tracks; val first = startTr ?: pl.tracks.first(); playTrack(first); prefetchQueueHead(pl.tracks) } })
                 1 -> ArtistsTab(tracks, isServerOnline,

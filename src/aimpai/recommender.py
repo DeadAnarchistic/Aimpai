@@ -243,7 +243,7 @@ def ask_gemma_similar_artists(seed_artist: str, seed_title: str, genre_hint: str
     prompt = (
         f"Исполнитель: {_sanitize_prompt_text(seed_artist)}, трек: {_sanitize_prompt_text(seed_title)} ({genre_hint}).\n"
         + lang_instr
-        + "Назови 8 разнообразных современных исполнителей/групп с похожей подачей и вайбом (не предлагай Алису, Князя, КиШ, Сплин, Би-2, Стрыкало).\n"
+        + "Назови 10 исполнителей/групп с похожей подачей и вайбом в строгом балансе популярности: 5 известных (50%), 3-4 средне-популярных инди/альтернативных (35%) и 1-2 малоизвестных гаражных/андеграунд проектов (15%). Не предлагай Алису, Князя, КиШ, Сплин, Би-2, Стрыкало.\n"
         + (f"Уже были в эфире (НЕ ПОВТОРЯТЬ): {_sanitize_prompt_text(excl_str)}.\n" if excl_str else "")
         + (f"В сессии понравились: {_sanitize_prompt_text(likes_txt)}.\n" if likes_txt else "")
         + (f"Не предлагать похожее на: {_sanitize_prompt_text(skips_txt)}.\n" if skips_txt else "")

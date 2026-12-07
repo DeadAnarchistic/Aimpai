@@ -141,21 +141,28 @@ fun SettingsTab(
 fun ForYouTab(
     playlists: List<DailyPlaylistUi>,
     isLoading: Boolean,
-    isServerOnline: Boolean,
+    resetTick: Int,
     onRefresh: () -> Unit,
     onPlayPlaylist: (DailyPlaylistUi, LocalTrack?) -> Unit
 ) {
     var openedSlug by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(resetTick) { openedSlug = null }
     val opened = playlists.find { it.slug == openedSlug }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(opened?.title ?: "Подборки эфира", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextPrimary)
             if (opened != null) {
-                TextButton(onClick = { openedSlug = null }) { Text("← Назад", color = AccentYellow) }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    IconButton(onClick = { openedSlug = null }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Default.ArrowBack, "Назад", tint = AccentYellow)
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Text(opened.title, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             } else {
+                Text("Подборки эфира", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextPrimary)
                 OutlinedButton(enabled = !isLoading, onClick = onRefresh, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-                    Icon(Icons.Default.AutoAwesome, null, tint = AccentYellow, modifier = Modifier.size(15.dp))
+                    Icon(Icons.Default.Refresh, null, tint = AccentYellow, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(5.dp))
                     Text(if (isLoading) "Сборка..." else "Новые подборки для вас", color = AccentYellow, fontSize = 11.sp)
                 }
