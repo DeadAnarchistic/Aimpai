@@ -53,6 +53,19 @@ class SyncManager(private val context: Context, private val db: LocalDatabase) {
         } catch (_: Exception) { false }
     }
 
+    suspend fun syncTempWaveTracks(baseUrl: String, token: String) = withContext(Dispatchers.IO) {
+        try {
+            val cleanUrl = baseUrl.trim().trimEnd('/')
+            val req = Request.Builder().url("$cleanUrl/api/sync/temp_manifest").addHeader("X-Sync-Token", token.trim()).build()
+            val body = pingClient.newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.string() else null } ?: return@withContext
+            val arr = JSONObject(body).optJSONArray("tracks") ?: return@withContext
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                db.upsertMetadata(o.getInt("id"), o.getString("artist"), o.getString("title"), o.getString("file_name"), o.optDouble("taste_weight", 0.85).toFloat(), 0, null)
+            }
+        } catch (_: Exception) { }
+    }
+
     suspend fun syncCatalogWithPc(baseUrl: String, token: String, onProgress: (String) -> Unit): Result<String> = withContext(Dispatchers.IO) {
         try {
             val cleanUrl = baseUrl.trim().trimEnd('/')

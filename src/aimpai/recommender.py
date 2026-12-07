@@ -215,7 +215,7 @@ CLASSIC_RU_ROCK = {
     "сплин", "король и шут", "земфира", "би2", "би-2", "ддт", "кино", "ария",
     "наутилус помпилиус", "мумий тролль", "агата кристи", "чайф", "алиса",
     "пикник", "ночные снайперы", "чиж", "смысловые галлюцинации", "танцы минус",
-    "звери", "жуки", "ляпис трубецкой", "сектор газа", "гражданская оборона"
+    "звери", "жуки", "ляпис трубецкой", "сектор газа", "гражданская оборона", "князь", "княzz", "кукрыниксы", "северный флот"
 }
 
 
@@ -235,10 +235,15 @@ def ask_gemma_similar_artists(seed_artist: str, seed_title: str, genre_hint: str
         if seed_is_ru else
         "STRICTLY ONLY English-speaking / international artists! No Russian artists!\n"
     )
+    conn = get_connection()
+    rec_arts = [r[0] for r in conn.execute("SELECT DISTINCT artist FROM temp_tracks ORDER BY id DESC LIMIT 25").fetchall() if r[0]]
+    conn.close()
+    excl_str = ", ".join(rec_arts[:18])
     prompt = (
         f"Исполнитель: {_sanitize_prompt_text(seed_artist)}, трек: {_sanitize_prompt_text(seed_title)} ({genre_hint}).\n"
         + lang_instr
-        + "Назови 7 других исполнителей/групп в том же поджанре, темпе и настроении (без тяжелого дэт/ню-метала и без классики 90-х вроде КиШ/Сплин/Би-2).\n"
+        + "Назови 8 разнообразных современных исполнителей/групп с похожей подачей и вайбом (не предлагай Алису, Князя, КиШ, Сплин, Би-2, Стрыкало).\n"
+        + (f"Уже были в эфире (НЕ ПОВТОРЯТЬ): {_sanitize_prompt_text(excl_str)}.\n" if excl_str else "")
         + (f"В сессии понравились: {_sanitize_prompt_text(likes_txt)}.\n" if likes_txt else "")
         + (f"Не предлагать похожее на: {_sanitize_prompt_text(skips_txt)}.\n" if skips_txt else "")
         + 'Верни JSON строго формата: {"artists": ["Артист 1", "Артист 2", ...]}'
@@ -328,7 +333,7 @@ def _count_recent_artist(conn, artist: str) -> int:
     norm_a = _norm_key(artist, "")[0]
     if not norm_a:
         return 0
-    rows = conn.execute("SELECT artist FROM temp_tracks ORDER BY id DESC LIMIT 12").fetchall()
+    rows = conn.execute("SELECT artist FROM temp_tracks ORDER BY id DESC LIMIT 40").fetchall()
     return sum(1 for (a,) in rows if _norm_key(a or "", "")[0] == norm_a)
 
 
@@ -360,7 +365,7 @@ def download_and_score(candidates: list[dict], target_vec: np.ndarray | None, se
         recent_art_cnt = _count_recent_artist(conn, artist)
         dislike_mat = get_dislike_vectors(conn)
         conn.close()
-        if exists_main or exists_temp or exists_disliked or recent_art_cnt >= 2:
+        if exists_main or exists_temp or exists_disliked or recent_art_cnt >= 1:
             continue
 
         file_path = fetch_track(artist, title, TEMP_CACHE_DIR)

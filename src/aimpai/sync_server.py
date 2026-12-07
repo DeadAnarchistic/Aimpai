@@ -131,6 +131,26 @@ def get_sync_manifest():
     )
 
 
+@app.get("/api/sync/temp_manifest", dependencies=[Depends(verify_token)])
+def get_temp_manifest():
+    conn = get_connection()
+    rows = conn.execute("SELECT id, artist, title, file_path, similarity_score FROM temp_tracks ORDER BY id DESC LIMIT 60").fetchall()
+    conn.close()
+    out = []
+    for tid, art, tit, fpath, score in rows:
+        p = Path(fpath) if fpath else None
+        if p and p.exists():
+            out.append({
+                "id": TEMP_ID_OFFSET + tid,
+                "artist": art or "Unknown",
+                "title": tit or "Track",
+                "file_name": p.name,
+                "taste_weight": float(score or 0.85),
+                "play_count": 0,
+            })
+    return {"tracks": out}
+
+
 @app.get("/api/sync/track/{track_id}", dependencies=[Depends(verify_token)])
 def download_track(track_id: int):
     if track_id >= TEMP_ID_OFFSET:

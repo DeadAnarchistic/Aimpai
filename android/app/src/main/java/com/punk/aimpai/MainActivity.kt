@@ -148,7 +148,7 @@ fun AimpMobileApp() {
             val res = syncManager.fetchAiWave(url, syncToken, aiWaveSubMode, aiWaveSeedId, sessionLikedIds, sessionDislikedIds, waveRecentIds)
             res.onSuccess { (_, ids) ->
                 if (ids.any { id -> tracks.none { it.id == id } }) {
-                    syncManager.syncCatalogWithPc(url, syncToken) { }
+                    syncManager.syncTempWaveTracks(url, syncToken)
                     tracks = db.getAllTracks()
                 }
                 val byId = tracks.associateBy { it.id }
@@ -211,7 +211,7 @@ fun AimpMobileApp() {
             isLoadingAi = false
             res.onSuccess { (lbl, ids) ->
                 waveLabel = lbl
-                if (ids.any { id -> tracks.none { it.id == id } }) { syncManager.syncCatalogWithPc(url, syncToken) { }; tracks = db.getAllTracks() }
+                if (ids.any { id -> tracks.none { it.id == id } }) { syncManager.syncTempWaveTracks(url, syncToken); tracks = db.getAllTracks() }
                 val byId = tracks.associateBy { it.id }
                 val q = ids.mapNotNull { byId[it] }.filter { it.id != seed?.id }
                 if (q.isNotEmpty()) { if (seed != null) { aiQueue = q; prefetchQueueHead(q) } else { val rest = q.drop(1); aiQueue = rest; playTrack(q.first()); prefetchQueueHead(rest) } }
@@ -238,7 +238,7 @@ fun AimpMobileApp() {
                 isLoadingAi = true
                 val res = syncManager.fetchAiWave(url, syncToken, aiWaveSubMode, aiWaveSeedId, sessionLikedIds, sessionDislikedIds, waveRecentIds)
                 res.onSuccess { (_, ids) ->
-                    if (ids.any { id -> tracks.none { it.id == id } }) { syncManager.syncCatalogWithPc(url, syncToken) { }; tracks = db.getAllTracks() }
+                    if (ids.any { id -> tracks.none { it.id == id } }) { syncManager.syncTempWaveTracks(url, syncToken); tracks = db.getAllTracks() }
                     val byId = tracks.associateBy { it.id }
                     val q = ids.mapNotNull { byId[it] }.filter { it.id !in waveRecentIds }
                     if (q.isNotEmpty()) { aiQueue = q.drop(1); playTrack(q.first()) }
