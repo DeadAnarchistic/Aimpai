@@ -3,9 +3,6 @@ package com.punk.aimpai
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -17,6 +14,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -38,8 +38,11 @@ fun formatTime(ms: Long): String {
 @Composable
 fun TracksTab(
     tracks: List<LocalTrack>, searchQuery: String, onSearchChange: (String) -> Unit,
-    listFilter: Int, onChangeFilter: (Int) -> Unit, onlineResults: List<OnlineSearchItem>, isSearchingOnline: Boolean, onSearchOnline: () -> Unit, onPickOnlineItem: (OnlineSearchItem, Boolean) -> Unit,
-    currentTrack: LocalTrack?, isServerOnline: Boolean,
+    listFilter: Int, onChangeFilter: (Int) -> Unit,
+    onlineResults: List<OnlineSearchItem>, isSearchingOnline: Boolean,
+    onSearchOnline: () -> Unit, onPickOnlineItem: (OnlineSearchItem, Boolean) -> Unit,
+    currentTrack: LocalTrack?, isServerOnline: Boolean, bulkDownloadStatus: String,
+    onDownloadAllOffline: () -> Unit,
     onPlayTrack: (LocalTrack) -> Unit, onOfflineWave: (LocalTrack) -> Unit,
     onAiWave: (LocalTrack) -> Unit, onTogglePin: (LocalTrack) -> Unit
 ) {
@@ -53,12 +56,19 @@ fun TracksTab(
         OutlinedTextField(
             value = searchQuery, onValueChange = onSearchChange, singleLine = true,
             placeholder = { Text("Поиск трека или исполнителя...", color = TextSecondary) },
-            trailingIcon = { if (listFilter == 2) IconButton(onClick = onSearchOnline) { Icon(Icons.Default.Search, "Search", tint = AccentYellow) } }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)
+            trailingIcon = { if (listFilter == 2) IconButton(onClick = onSearchOnline) { Icon(Icons.Default.Search, "Search", tint = AccentYellow) } },
+            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)
         )
         Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = listFilter == 0, onClick = { onChangeFilter(0) }, label = { Text("Все (${tracks.size})") })
             FilterChip(selected = listFilter == 1, onClick = { onChangeFilter(1) }, label = { Text("Офлайн (${tracks.count { it.isDownloaded }})") })
             FilterChip(selected = listFilter == 2, enabled = isServerOnline, onClick = { onChangeFilter(2); if (searchQuery.isNotBlank()) onSearchOnline() }, label = { Text("🌐 В сети") })
+        }
+        if (listFilter == 1 && isServerOnline) {
+            OutlinedButton(onClick = onDownloadAllOffline, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                Icon(Icons.Default.DownloadForOffline, null, tint = AccentYellow); Spacer(Modifier.width(8.dp))
+                Text(bulkDownloadStatus.ifEmpty { "⬇ Сохранить всю коллекцию в офлайн" }, color = AccentYellow, fontSize = 13.sp)
+            }
         }
         if (listFilter == 2) {
             if (isSearchingOnline) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp), color = AccentYellow)
@@ -82,10 +92,7 @@ fun TracksTab(
                 var menuOpen by remember { mutableStateOf(false) }
                 val isCur = currentTrack?.id == tr.id
                 val canPlay = tr.isDownloaded || isServerOnline
-                Surface(
-                    modifier = Modifier.fillMaxWidth().clickable(enabled = canPlay) { onPlayTrack(tr) },
-                    shape = RoundedCornerShape(10.dp), color = if (isCur) Color(0xFF2C313C) else CardDark
-                ) {
+                Surface(modifier = Modifier.fillMaxWidth().clickable(enabled = canPlay) { onPlayTrack(tr) }, shape = RoundedCornerShape(10.dp), color = if (isCur) Color(0xFF2C313C) else CardDark) {
                     Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -100,11 +107,7 @@ fun TracksTab(
                             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                 DropdownMenuItem(text = { Text("✨ ИИ-волна от трека") }, enabled = isServerOnline, onClick = { menuOpen = false; onAiWave(tr) })
                                 DropdownMenuItem(text = { Text("🌊 Офлайн-волна от трека") }, enabled = tr.isDownloaded, onClick = { menuOpen = false; onOfflineWave(tr) })
-                                DropdownMenuItem(
-                                    text = { Text(if (tr.isDownloaded) "🗑 Удалить из памяти" else "⬇ Сохранить офлайн") },
-                                    enabled = tr.isDownloaded || isServerOnline,
-                                    onClick = { menuOpen = false; onTogglePin(tr) }
-                                )
+                                DropdownMenuItem(text = { Text(if (tr.isDownloaded) "🗑 Удалить из памяти" else "⬇ Сохранить офлайн") }, enabled = tr.isDownloaded || isServerOnline, onClick = { menuOpen = false; onTogglePin(tr) })
                             }
                         }
                     }
@@ -116,23 +119,26 @@ fun TracksTab(
 
 @Composable
 fun WaveTab(
-    waveMode: String, waveLabel: String, isServerOnline: Boolean, isEngineRunning: Boolean, onToggleEngine: (Boolean) -> Unit, isLoadingAi: Boolean,
-    aiQueue: List<LocalTrack>, cacheMb: Int, pinnedMb: Int, maxCacheMb: Int,
-    onChangeMaxCache: (Int) -> Unit, onClearCache: () -> Unit,
+    waveMode: String, waveLabel: String, isServerOnline: Boolean,
+    isEngineRunning: Boolean, isEngineBusy: Boolean, onToggleEngine: (Boolean) -> Unit,
+    isLoadingAi: Boolean, aiQueue: List<LocalTrack>,
+    cacheMb: Int, pinnedMb: Int, maxCacheMb: Int, bulkDownloadStatus: String,
+    onChangeMaxCache: (Int) -> Unit, onClearCache: () -> Unit, onDownloadAllOffline: () -> Unit,
     onStartGeneralAi: () -> Unit, onStartGeneralOffline: () -> Unit, onStopWave: () -> Unit
 ) {
     Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Surface(shape = RoundedCornerShape(12.dp), color = CardDark, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("ИИ-движок ПК (CLAP)", fontSize = 13.sp, color = TextPrimary)
-                    Switch(checked = isEngineRunning, enabled = isServerOnline, onCheckedChange = onToggleEngine)
+                    Column {
+                        Text("ИИ-движок ПК (CLAP)", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                        Text(if (isEngineBusy) "Переключение..." else if (isEngineRunning) "Запущен в памяти ПК" else "Выгружен из памяти", fontSize = 11.sp, color = if (isEngineRunning) OnlineGreen else TextSecondary)
+                    }
+                    Switch(checked = isEngineRunning, enabled = isServerOnline && !isEngineBusy, onCheckedChange = onToggleEngine)
                 }
-                Text("Активная волна", fontSize = 12.sp, color = TextSecondary)
-                Text(waveLabel, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = AccentYellow)
-                if (waveMode != "NONE") {
-                    OutlinedButton(onClick = onStopWave) { Text("Остановить волну", color = TextPrimary) }
-                }
+                HorizontalDivider(color = Color(0xFF2E323D))
+                Text("Активная волна: $waveLabel", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AccentYellow)
+                if (waveMode != "NONE") OutlinedButton(onClick = onStopWave) { Text("Остановить волну", color = TextPrimary) }
             }
         }
         Button(
@@ -150,7 +156,7 @@ fun WaveTab(
         Surface(shape = RoundedCornerShape(12.dp), color = CardDark, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Автокэш: $cacheMb / $maxCacheMb МБ • Избранное: $pinnedMb МБ", fontSize = 12.sp, color = TextSecondary)
+                    Text("Автокэш: $cacheMb / $maxCacheMb МБ • Офлайн: $pinnedMb МБ", fontSize = 12.sp, color = TextSecondary)
                     TextButton(onClick = onClearCache) { Text("Очистить", fontSize = 12.sp, color = AccentYellow) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -158,44 +164,35 @@ fun WaveTab(
                         FilterChip(selected = maxCacheMb == mb, onClick = { onChangeMaxCache(mb) }, label = { Text(lbl, fontSize = 12.sp) })
                     }
                 }
-            }
-        }
-        if (aiQueue.isNotEmpty()) {
-            Text("Далее в очереди (${aiQueue.size}):", fontSize = 12.sp, color = TextSecondary)
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                items(aiQueue.take(12)) { tr -> Text("• ${tr.artist} — ${tr.title}", fontSize = 13.sp, color = TextPrimary, maxLines = 1) }
+                OutlinedButton(enabled = isServerOnline, onClick = onDownloadAllOffline, modifier = Modifier.fillMaxWidth()) {
+                    Text(bulkDownloadStatus.ifEmpty { "⬇ Сохранить всю коллекцию в офлайн" }, color = AccentYellow, fontSize = 12.sp)
+                }
             }
         }
     }
 }
 
 @Composable
-fun PlayerTab(
+fun PlayerSheetContent(
     currentTrack: LocalTrack?, isPlaying: Boolean, positionMs: Long, durationMs: Long,
-    shuffleEnabled: Boolean, repeatMode: Int, waveLabel: String?, isServerOnline: Boolean, isLoadingAi: Boolean = false, activeUrl: String? = null, syncToken: String = "",
+    shuffleEnabled: Boolean, repeatMode: Int, waveLabel: String?, isServerOnline: Boolean, isLoadingAi: Boolean,
+    activeUrl: String?, syncToken: String, onCollapse: () -> Unit,
     onSeek: (Long) -> Unit, onToggleShuffle: () -> Unit, onToggleRepeat: () -> Unit,
     onPlayPause: () -> Unit, onPrev: () -> Unit, onNext: () -> Unit,
     onLike: () -> Unit, onDislike: () -> Unit,
     onOfflineWaveByTrack: () -> Unit, onAiWaveByTrack: () -> Unit
 ) {
-    Column(Modifier.fillMaxSize().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
-        if (waveLabel != null) {
-            Surface(shape = RoundedCornerShape(20.dp), color = CardDark) {
-                Text(waveLabel, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), fontSize = 12.sp, color = AccentYellow, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        } else Spacer(Modifier.height(16.dp))
-
+    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onCollapse) { Icon(Icons.Default.KeyboardArrowDown, "Collapse", modifier = Modifier.size(32.dp), tint = TextPrimary) }
+            Text(waveLabel ?: "Сейчас играет", modifier = Modifier.weight(1f), fontSize = 12.sp, color = AccentYellow, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         val ctx = LocalContext.current
         var coverBmp by remember(currentTrack?.id) { mutableStateOf<Bitmap?>(null) }
-        LaunchedEffect(currentTrack?.id, activeUrl) {
-            coverBmp = currentTrack?.let { CoverLoader.loadTrackCover(ctx, it, activeUrl, syncToken) }
-        }
-        Surface(modifier = Modifier.size(200.dp), shape = RoundedCornerShape(24.dp), color = CardDark) {
-            if (coverBmp != null) {
-                Image(bitmap = coverBmp!!.asImageBitmap(), contentDescription = "Cover", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            } else {
-                Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.MusicNote, null, modifier = Modifier.size(80.dp), tint = AccentYellow) }
-            }
+        LaunchedEffect(currentTrack?.id, activeUrl) { coverBmp = currentTrack?.let { CoverLoader.loadTrackCover(ctx, it, activeUrl, syncToken) } }
+        Surface(modifier = Modifier.size(230.dp), shape = RoundedCornerShape(24.dp), color = CardDark) {
+            if (coverBmp != null) Image(bitmap = coverBmp!!.asImageBitmap(), contentDescription = "Cover", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            else Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.MusicNote, null, modifier = Modifier.size(88.dp), tint = AccentYellow) }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(currentTrack?.title ?: "Выберите трек", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -216,19 +213,13 @@ fun PlayerTab(
                 Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Play", modifier = Modifier.size(36.dp))
             }
             IconButton(onClick = onNext, enabled = !isLoadingAi) { Icon(Icons.Default.SkipNext, "Next", modifier = Modifier.size(34.dp), tint = if (isLoadingAi) OfflineGray else TextPrimary) }
-            IconButton(onClick = onToggleRepeat) {
-                Icon(if (repeatMode == 2) Icons.Default.RepeatOne else Icons.Default.Repeat, "Repeat", tint = if (repeatMode > 0) AccentYellow else TextSecondary)
-            }
+            IconButton(onClick = onToggleRepeat) { Icon(if (repeatMode == 2) Icons.Default.RepeatOne else Icons.Default.Repeat, "Repeat", tint = if (repeatMode > 0) AccentYellow else TextSecondary) }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             FilledTonalIconButton(onClick = onDislike, enabled = currentTrack != null) { Icon(Icons.Default.ThumbDown, "Dislike", tint = TextSecondary) }
             FilledTonalIconButton(onClick = onOfflineWaveByTrack, enabled = currentTrack != null && currentTrack.isDownloaded) { Icon(Icons.Default.Waves, "Offline Wave", tint = AccentYellow) }
-            FilledTonalIconButton(onClick = onAiWaveByTrack, enabled = currentTrack != null && isServerOnline) {
-                Icon(Icons.Default.AutoAwesome, "AI Wave", tint = if (isServerOnline) OnlineGreen else OfflineGray)
-            }
-            FilledTonalIconButton(onClick = onLike, enabled = currentTrack != null) {
-                Icon(Icons.Default.ThumbUp, "Like", tint = if (currentTrack?.isPinned == true) AccentYellow else TextPrimary)
-            }
+            FilledTonalIconButton(onClick = onAiWaveByTrack, enabled = currentTrack != null && isServerOnline) { Icon(Icons.Default.AutoAwesome, "AI Wave", tint = if (isServerOnline) OnlineGreen else OfflineGray) }
+            FilledTonalIconButton(onClick = onLike, enabled = currentTrack != null) { Icon(Icons.Default.ThumbUp, "Like", tint = if (currentTrack?.isPinned == true) AccentYellow else TextPrimary) }
         }
     }
 }

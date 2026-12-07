@@ -197,4 +197,15 @@ class SyncManager(private val context: Context, private val db: LocalDatabase) {
         } catch (_: Exception) { null }
     }
 
+
+    suspend fun downloadAllLibrary(baseUrl: String, token: String, onProgress: (String) -> Unit) = withContext(Dispatchers.IO) {
+        val list = db.getAllTracks().filter { it.id < 1_000_000 && !it.isDownloaded }
+        if (list.isEmpty()) { onProgress("Вся коллекция уже скачана"); return@withContext }
+        for ((idx, tr) in list.withIndex()) {
+            onProgress("Скачивание: ${idx + 1} / ${list.size}")
+            downloadTrackToCache(baseUrl, token, tr, pin = true, maxCacheMb = 999999)
+        }
+        onProgress("Готово! Вся коллекция в офлайне")
+    }
+
 }
