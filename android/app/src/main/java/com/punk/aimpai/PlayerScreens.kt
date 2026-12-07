@@ -233,13 +233,19 @@ fun PlayerSheetContent(
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(currentTrack?.title ?: "Выберите трек", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(currentTrack?.artist ?: "AimpAI Mobile", fontSize = 14.sp, color = TextSecondary, maxLines = 1)
+            Text(currentTrack?.artist ?: "AshFM", fontSize = 14.sp, color = TextSecondary, maxLines = 1)
         }
         Column(Modifier.fillMaxWidth()) {
-            val prog = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
-            Slider(value = prog, onValueChange = { if (durationMs > 0L) onSeek((it * durationMs).toLong()) })
+            var dragProg by remember(currentTrack?.id) { mutableStateOf<Float?>(null) }
+            val prog = dragProg ?: if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+            val shownPosMs = if (dragProg != null && durationMs > 0L) (dragProg!! * durationMs).toLong() else positionMs
+            Slider(
+                value = prog,
+                onValueChange = { if (durationMs > 0L) dragProg = it },
+                onValueChangeFinished = { dragProg?.let { if (durationMs > 0L) onSeek((it * durationMs).toLong()) }; dragProg = null }
+            )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(formatTime(positionMs), fontSize = 12.sp, color = TextSecondary)
+                Text(formatTime(shownPosMs), fontSize = 12.sp, color = TextSecondary)
                 Text(formatTime(durationMs), fontSize = 12.sp, color = TextSecondary)
             }
         }
@@ -257,7 +263,7 @@ fun PlayerSheetContent(
                 Icon(Icons.Default.Block, "Dislike", tint = if (isInCollection) OfflineGray.copy(alpha = 0.35f) else TextSecondary)
             }
             FilledTonalIconButton(onClick = onOfflineWaveByTrack, enabled = currentTrack != null && currentTrack.isDownloaded) { Icon(Icons.Default.GraphicEq, "Offline Wave", tint = AccentYellow) }
-            FilledTonalIconButton(onClick = onAiWaveByTrack, enabled = currentTrack != null && isServerOnline) { Icon(Icons.Default.Sensors, "AI Wave", tint = if (isServerOnline) OnlineGreen else OfflineGray) }
+            FilledTonalIconButton(onClick = onAiWaveByTrack, enabled = currentTrack != null) { Icon(Icons.Default.Sensors, "AI Wave", tint = OnlineGreen) }
             FilledTonalIconButton(onClick = onLike, enabled = currentTrack != null) {
                 Icon(if (isInCollection) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Like", tint = if (isInCollection) AccentYellow else TextPrimary)
             }

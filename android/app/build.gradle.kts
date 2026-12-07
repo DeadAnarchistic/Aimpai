@@ -11,8 +11,8 @@ android {
         applicationId = "com.punk.aimpai"
         minSdk = 26
         targetSdk = 34
-        versionCode = 34
-        versionName = "1.0.2"
+        versionCode = 41
+        versionName = "1.1.0"
     }
 
     signingConfigs {
@@ -66,4 +66,5 @@ dependencies {
     implementation("androidx.media3:media3-session:$media3Version")
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.17.1")
 }

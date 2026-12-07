@@ -75,6 +75,7 @@ object StandaloneFetcher {
             if (!outFile.exists() || outFile.length() < 8000L) return null
             db.upsertMetadata(vid, item.artist, item.title, fileName, if (saveToMain) 1.4f else 1.0f, 0, null)
             db.setTrackFile(vid, outFile.absolutePath, saveToMain)
+            OnnxAudioEmbedder.computeAndSave(context, db, vid, outFile.absolutePath)
             if (saveToMain) {
                 val prefs = context.getSharedPreferences("aimpai_prefs", Context.MODE_PRIVATE)
                 val list = (prefs.getString("pending_pc_imports", "") ?: "").split(";;").filter { it.isNotBlank() }.toMutableList()
