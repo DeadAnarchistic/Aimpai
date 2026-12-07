@@ -71,7 +71,7 @@ fun TracksTab(
             }
         }
         if (listFilter == 2) {
-            if (isSearchingOnline) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp), color = AccentYellow)
+            if (isSearchingOnline) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp), color = AccentYellow, trackColor = CardDark)
             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(onlineResults) { item ->
                     Surface(modifier = Modifier.fillMaxWidth().clickable { onPickOnlineItem(item, false) }, shape = RoundedCornerShape(10.dp), color = CardDark) {
@@ -182,7 +182,7 @@ fun PlayerSheetContent(
     onLike: () -> Unit, onDislike: () -> Unit,
     onOfflineWaveByTrack: () -> Unit, onAiWaveByTrack: () -> Unit
 ) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onCollapse) { Icon(Icons.Default.KeyboardArrowDown, "Collapse", modifier = Modifier.size(32.dp), tint = TextPrimary) }
             Text(waveLabel ?: "Сейчас играет", modifier = Modifier.weight(1f), fontSize = 12.sp, color = AccentYellow, maxLines = 1, overflow = TextOverflow.Ellipsis)

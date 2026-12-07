@@ -267,9 +267,9 @@ fun AimpMobileApp() {
             }
         },
         bottomBar = {
-            Column {
+            Column(Modifier.background(BgDark)) {
                 if (currentTrack != null) {
-                    Surface(color = CardDark, modifier = Modifier.fillMaxWidth().clickable { isPlayerSheetOpen = true }) {
+                    Surface(color = CardDark, shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).clickable { isPlayerSheetOpen = true }) {
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(currentTrack!!.title, fontWeight = FontWeight.Bold, color = AccentYellow, maxLines = 1, overflow = TextOverflow.Ellipsis)
