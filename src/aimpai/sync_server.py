@@ -330,6 +330,32 @@ def api_engine_stop():
     stop_recommender()
     return {"status": "stopped", "engine_running": False}
 
+
+from fastapi.responses import Response
+import requests as _req
+from aimpai.fetcher import fetch_cover_url
+
+@app.get("/api/cover/image", dependencies=[Depends(verify_token)])
+def api_get_cover_image(artist: str = "", title: str = ""):
+    conn = get_connection()
+    row = conn.execute("SELECT cover_url FROM main_library WHERE LOWER(artist)=LOWER(?) AND LOWER(title)=LOWER(?)", (artist, title)).fetchone()
+    url = row[0] if (row and row[0]) else ""
+    if not url:
+        url = fetch_cover_url(artist, title)
+        if url:
+            conn.execute("UPDATE main_library SET cover_url = ? WHERE LOWER(artist)=LOWER(?) AND LOWER(title)=LOWER(?)", (url, artist, title))
+            conn.commit()
+    conn.close()
+    if not url:
+        raise HTTPException(status_code=404, detail="No cover")
+    try:
+        r = _req.get(url, timeout=8)
+        if r.status_code == 200 and r.content:
+            return Response(content=r.content, media_type="image/jpeg")
+    except Exception:
+        pass
+    raise HTTPException(status_code=404, detail="Cover download failed")
+
 if __name__ == "__main__":
     # Слушаем 0.0.0.0, чтобы сервер был доступен по локальному Wi-Fi и через Tailscale
     uvicorn.run("aimpai.sync_server:app", host="0.0.0.0", port=8765, reload=False)

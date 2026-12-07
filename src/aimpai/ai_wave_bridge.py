@@ -19,6 +19,10 @@ def ensure_recommender_running():
             return
     except Exception:
         pass
+    conn = get_connection()
+    conn.execute("UPDATE wave_state SET general_active = 1 WHERE id = 1")
+    conn.commit()
+    conn.close()
     _rec_proc = subprocess.Popen([sys.executable, "-m", "aimpai.recommender"])
 
 

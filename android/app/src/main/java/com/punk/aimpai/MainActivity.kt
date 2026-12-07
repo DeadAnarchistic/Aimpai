@@ -36,6 +36,8 @@ import java.io.File
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.navigationBarColor = android.graphics.Color.parseColor("#16181D")
+        window.statusBarColor = android.graphics.Color.parseColor("#16181D")
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = BgDark, surface = CardDark, primary = AccentYellow, onPrimary = Color.Black, onBackground = TextPrimary, onSurface = TextPrimary)) {
                 AimpMobileApp()
@@ -281,7 +283,7 @@ fun AimpMobileApp() {
                         }
                     }
                 }
-                NavigationBar(containerColor = BgDark) {
+                NavigationBar(containerColor = BgDark, tonalElevation = 0.dp) {
                     NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 }, icon = { Icon(Icons.Default.QueueMusic, null) }, label = { Text("Треки") })
                     NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 }, icon = { Icon(Icons.Default.Waves, null) }, label = { Text("Волна") })
                 }
