@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from aimpai.db import HDD_MUSIC_DIR, TEMP_CACHE_DIR, get_connection
-from aimpai.ai_wave_bridge import TEMP_ID_OFFSET, trigger_pc_wave, collect_fresh_temp_tracks, promote_temp_track_to_library, ensure_recommender_running, stop_recommender, is_recommender_running
+from aimpai.ai_wave_bridge import TEMP_ID_OFFSET, trigger_pc_wave, collect_fresh_temp_tracks, promote_temp_track_to_library, register_session_feedback, ensure_recommender_running, stop_recommender, is_recommender_running
 
 app = FastAPI(title="AimpAI Sync Server", version="1.0.0")
 
@@ -194,12 +194,34 @@ def post_feedback(req: FeedbackRequest):
         conn.close()
         promote_temp_track_to_library(req.track_id, row[0] if row else "", row[1] if row else "", Path(row[2]).name if (row and row[2]) else "")
         return {"status": "promoted"}
+    art_fb, tit_fb = "", ""
+    if req.track_id >= TEMP_ID_OFFSET:
+        r_tmp = cur.execute("SELECT artist, title FROM temp_tracks WHERE id = ?", (req.track_id - TEMP_ID_OFFSET,)).fetchone()
+        if r_tmp:
+            art_fb, tit_fb = r_tmp[0] or "", r_tmp[1] or ""
+    else:
+        r_main = cur.execute("SELECT artist, title FROM main_library WHERE id = ?", (req.track_id,)).fetchone()
+        if r_main:
+            art_fb, tit_fb = r_main[0] or "", r_main[1] or ""
+
+    if req.action == "unlike":
+        if req.track_id < TEMP_ID_OFFSET:
+            cur.execute("DELETE FROM main_library WHERE id = ?", (req.track_id,))
+        conn.commit()
+        conn.close()
+        return {"status": "unliked"}
     if req.action == "like":
         cur.execute("UPDATE main_library SET taste_weight = MIN(3.0, COALESCE(taste_weight, 1.0) + 0.35) WHERE id = ?", (req.track_id,))
     elif req.action == "dislike":
-        cur.execute("UPDATE main_library SET taste_weight = MAX(0.15, COALESCE(taste_weight, 1.0) - 0.35) WHERE id = ?", (req.track_id,))
+        if req.track_id < TEMP_ID_OFFSET:
+            cur.execute("UPDATE main_library SET taste_weight = MAX(0.15, COALESCE(taste_weight, 1.0) - 0.35) WHERE id = ?", (req.track_id,))
     conn.commit()
     conn.close()
+    if art_fb or tit_fb:
+        if req.action in ("like", "complete"):
+            register_session_feedback(art_fb, tit_fb, is_positive=True)
+        elif req.action in ("dislike", "skip"):
+            register_session_feedback(art_fb, tit_fb, is_positive=False)
     return {"status": "ok"}
 
 @app.post("/api/wave/recommend", response_model=WaveResponse, dependencies=[Depends(verify_token)])

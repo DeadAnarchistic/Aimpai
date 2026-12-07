@@ -1,0 +1,339 @@
+package com.punk.aimpai
+
+import android.content.ComponentName
+import android.content.Context
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.MoreExecutors
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.io.File
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.navigationBarColor = android.graphics.Color.parseColor("#16181D")
+        window.statusBarColor = android.graphics.Color.parseColor("#16181D")
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme(background = BgDark, surface = CardDark, primary = AccentYellow, onPrimary = Color.Black, onBackground = TextPrimary, onSurface = TextPrimary)) {
+                AimpMobileApp()
+            }
+        }
+    }
+}
+
+@Composable
+fun AimpMobileApp() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val db = remember { LocalDatabase(context) }
+    val syncManager = remember { SyncManager(context, db) }
+    val prefs = remember { context.getSharedPreferences("aimpai_prefs", Context.MODE_PRIVATE) }
+
+    var tracks by remember { mutableStateOf(db.getAllTracks()) }
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var searchQuery by remember { mutableStateOf("") }
+    var listFilter by remember { mutableIntStateOf(0) }
+    var onlineResults by remember { mutableStateOf<List<OnlineSearchItem>>(emptyList()) }
+    var isSearchingOnline by remember { mutableStateOf(false) }
+    var currentTrack by remember { mutableStateOf<LocalTrack?>(null) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var positionMs by remember { mutableLongStateOf(0L) }
+    var durationMs by remember { mutableLongStateOf(0L) }
+    var shuffleEnabled by remember { mutableStateOf(false) }
+    var repeatMode by remember { mutableIntStateOf(0) }
+
+    var waveMode by remember { mutableStateOf("NONE") }
+    var waveLabel by remember { mutableStateOf("Волна выключена") }
+    var waveTargetVec by remember { mutableStateOf<FloatArray?>(null) }
+    var aiQueue by remember { mutableStateOf<List<LocalTrack>>(emptyList()) }
+    var waveHistory by remember { mutableStateOf<List<LocalTrack>>(emptyList()) }
+    var waveRecentIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var sessionLikedIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var sessionDislikedIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var isLoadingAi by remember { mutableStateOf(false) }
+    var aiWaveSubMode by remember { mutableStateOf("general") }
+    var aiWaveSeedId by remember { mutableStateOf<Int?>(null) }
+
+    var showSyncDialog by remember { mutableStateOf(false) }
+    var localUrl by remember { mutableStateOf(prefs.getString("server_url", "http://192.168.3.20:8765") ?: "") }
+    var remoteUrl by remember { mutableStateOf(prefs.getString("remote_url", "") ?: "") }
+    var syncToken by remember { mutableStateOf(prefs.getString("sync_token", "aimpai_local_secret_2026") ?: "") }
+    var maxCacheMb by remember { mutableIntStateOf(prefs.getInt("max_cache_mb", 1500)) }
+    var activeUrl by remember { mutableStateOf<String?>(null) }
+    var isEngineRunning by remember { mutableStateOf(false) }
+    var isEngineBusy by remember { mutableStateOf(false) }
+    var bulkDownloadStatus by remember { mutableStateOf("") }
+    var isPlayerSheetOpen by remember { mutableStateOf(false) }
+    var isSyncing by remember { mutableStateOf(false) }
+    var syncStatus by remember { mutableStateOf("") }
+    var controller by remember { mutableStateOf<MediaController?>(null) }
+
+    val isServerOnline = activeUrl != null
+
+    LaunchedEffect(localUrl, remoteUrl) {
+        while (true) {
+            val res = syncManager.resolveActiveUrl(localUrl, remoteUrl)
+            activeUrl = res?.first
+            if (!isEngineBusy && res != null) isEngineRunning = res.second
+            delay(8000L)
+        }
+    }
+
+    fun startPlaybackFile(cand: LocalTrack, path: String, pushHistory: Boolean) {
+        val ctrl = controller ?: return
+        val item = MediaItem.Builder().setUri(Uri.fromFile(File(path)))
+            .setMediaMetadata(MediaMetadata.Builder().setTitle(cand.title).setArtist(cand.artist).build()).build()
+        ctrl.setMediaItem(item); ctrl.prepare(); ctrl.play()
+        db.touchTrack(cand.id); tracks = db.getAllTracks()
+        currentTrack = tracks.find { it.id == cand.id } ?: cand
+        waveRecentIds = waveRecentIds + cand.id
+        if (pushHistory && waveHistory.lastOrNull()?.id != cand.id) waveHistory = waveHistory + cand
+    }
+
+    fun playTrack(cand: LocalTrack, pushHistory: Boolean = true) {
+        if (cand.isDownloaded) { startPlaybackFile(cand, cand.localPath, pushHistory); return }
+        val url = activeUrl ?: return
+        scope.launch {
+            val savedPath = syncManager.downloadTrackToCache(url, syncToken, cand, pin = false, maxCacheMb = maxCacheMb)
+            if (savedPath != null) startPlaybackFile(cand, savedPath, pushHistory)
+            else { db.deleteTrackById(cand.id); tracks = db.getAllTracks() }
+        }
+    }
+
+    fun startOfflineWave(cand: LocalTrack?) {
+        val start = cand?.takeIf { it.isDownloaded } ?: tracks.filter { it.isDownloaded }.randomOrNull() ?: return
+        waveMode = if (cand != null) "OFFLINE_TRACK" else "OFFLINE_GENERAL"
+        waveLabel = if (cand != null) "Офлайн волна: ${cand.artist} - ${cand.title}" else "Офлайн волна по вкусу"
+        waveTargetVec = start.embedding?.let { WaveEngine.normalize(it) }
+        aiQueue = emptyList(); waveHistory = emptyList(); waveRecentIds = setOf(start.id)
+        playTrack(start)
+    }
+
+    fun startAiWave(mode: String, seed: LocalTrack? = null) {
+        val url = activeUrl ?: run { startOfflineWave(seed); return }
+        waveMode = "AI_SERVER"; aiWaveSubMode = mode; aiWaveSeedId = seed?.id
+        waveLabel = if (seed != null) "ИИ-волна: ${seed.artist} — ${seed.title}" else "Моя ИИ-волна"
+        waveHistory = emptyList(); waveRecentIds = if (seed != null) setOf(seed.id) else emptySet(); aiQueue = emptyList()
+        if (seed != null && currentTrack?.id != seed.id) playTrack(seed)
+        scope.launch {
+            isLoadingAi = true; isEngineRunning = true
+            val res = syncManager.fetchAiWave(url, syncToken, mode, seed?.id, sessionLikedIds, sessionDislikedIds, emptySet())
+            isLoadingAi = false
+            res.onSuccess { (lbl, ids) ->
+                waveLabel = lbl
+                if (ids.any { id -> tracks.none { it.id == id } }) { syncManager.syncCatalogWithPc(url, syncToken) { }; tracks = db.getAllTracks() }
+                val byId = tracks.associateBy { it.id }
+                val q = ids.mapNotNull { byId[it] }.filter { it.id != seed?.id }
+                if (q.isNotEmpty()) { if (seed != null) aiQueue = q else { aiQueue = q.drop(1); playTrack(q.first()) } }
+            }
+        }
+    }
+
+    fun playNext(adaptPositive: Boolean = false) {
+        val cur = currentTrack
+        if (repeatMode == 2 && cur != null) { playTrack(cur, false); return }
+        if (adaptPositive && cur != null && waveMode.startsWith("OFFLINE")) waveTargetVec = WaveEngine.blendPositive(waveTargetVec, cur.embedding, 0.22f)
+        if (waveMode == "AI_SERVER") {
+            if (aiQueue.isNotEmpty()) { val nxt = aiQueue.first(); aiQueue = aiQueue.drop(1); playTrack(nxt); return }
+            val url = activeUrl ?: return
+            scope.launch {
+                isLoadingAi = true
+                val res = syncManager.fetchAiWave(url, syncToken, aiWaveSubMode, aiWaveSeedId, sessionLikedIds, sessionDislikedIds, waveRecentIds)
+                res.onSuccess { (_, ids) ->
+                    if (ids.any { id -> tracks.none { it.id == id } }) { syncManager.syncCatalogWithPc(url, syncToken) { }; tracks = db.getAllTracks() }
+                    val byId = tracks.associateBy { it.id }
+                    val q = ids.mapNotNull { byId[it] }.filter { it.id !in waveRecentIds }
+                    if (q.isNotEmpty()) { aiQueue = q.drop(1); playTrack(q.first()) }
+                }
+                isLoadingAi = false
+            }
+            return
+        }
+        if (waveMode.startsWith("OFFLINE")) {
+            val nxt = WaveEngine.pickNextTrack(waveTargetVec, tracks, db.getAllDisliked(), waveRecentIds, waveHistory.map { it.artist }, sessionDislikedIds)
+            if (nxt != null) { playTrack(nxt); return }
+        }
+        val pool = if (isServerOnline) tracks else tracks.filter { it.isDownloaded }
+        if (pool.isEmpty()) return
+        if (shuffleEnabled) { playTrack(pool.random()); return }
+        val idx = pool.indexOfFirst { it.id == cur?.id }
+        val nextIdx = if (idx >= 0 && idx + 1 < pool.size) idx + 1 else if (repeatMode == 1) 0 else -1
+        if (nextIdx >= 0) playTrack(pool[nextIdx])
+    }
+
+    fun playPrev() {
+        if (positionMs > 3000L) { controller?.seekTo(0L); return }
+        if (waveHistory.size > 1) { val prev = waveHistory[waveHistory.size - 2]; waveHistory = waveHistory.dropLast(1); playTrack(prev, false); return }
+        val pool = if (isServerOnline) tracks else tracks.filter { it.isDownloaded }
+        val idx = pool.indexOfFirst { it.id == currentTrack?.id }
+        if (idx > 0) playTrack(pool[idx - 1], false)
+    }
+
+    fun onLike() {
+        val t = currentTrack ?: return
+        db.adjustTrackWeight(t.id, 0.35f, pinOnLike = true); tracks = db.getAllTracks(); currentTrack = tracks.find { it.id == t.id }
+        sessionLikedIds = sessionLikedIds + t.id; sessionDislikedIds = sessionDislikedIds - t.id
+        waveTargetVec = WaveEngine.blendPositive(waveTargetVec, t.embedding, 0.35f)
+        activeUrl?.let { url -> scope.launch {
+            syncManager.sendFeedback(url, syncToken, t.id, "like")
+            if (!t.isDownloaded) { syncManager.downloadTrackToCache(url, syncToken, t, pin = true, maxCacheMb = maxCacheMb); tracks = db.getAllTracks(); currentTrack = tracks.find { it.id == t.id } }
+        } }
+    }
+
+    fun onDislike() {
+        val t = currentTrack ?: return
+        db.adjustTrackWeight(t.id, -0.35f); tracks = db.getAllTracks()
+        sessionDislikedIds = sessionDislikedIds + t.id; sessionLikedIds = sessionLikedIds - t.id
+        waveTargetVec = WaveEngine.repelNegative(waveTargetVec, t.embedding, 0.32f)
+        aiQueue = aiQueue.filter { it.id != t.id }
+        activeUrl?.let { url -> scope.launch { syncManager.sendFeedback(url, syncToken, t.id, "dislike") } }
+        playNext(false)
+    }
+
+    DisposableEffect(context) {
+        val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
+        val future = MediaController.Builder(context, token).buildAsync()
+        future.addListener({
+            val ctrl = future.get(); controller = ctrl
+            ctrl.addListener(object : Player.Listener {
+                override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
+                override fun onPlaybackStateChanged(state: Int) {
+                    if (state == Player.STATE_READY) durationMs = ctrl.duration.coerceAtLeast(0L)
+                    else if (state == Player.STATE_ENDED) playNext(true)
+                }
+            })
+        }, MoreExecutors.directExecutor()); onDispose { MediaController.releaseFuture(future) }
+    }
+
+    LaunchedEffect(isPlaying) {
+        while (isPlaying) { positionMs = controller?.currentPosition ?: 0L; durationMs = (controller?.duration ?: 0L).coerceAtLeast(0L); delay(400L) }
+    }
+
+    val (cacheMb, pinnedMb) = remember(tracks) { syncManager.getCacheStatsMb() }
+    val startBulkOffline = {
+        activeUrl?.let { u -> scope.launch { syncManager.downloadAllLibrary(u, syncToken) { bulkDownloadStatus = it }; tracks = db.getAllTracks() } }
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    if (isPlayerSheetOpen && currentTrack != null) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(onDismissRequest = { isPlayerSheetOpen = false }, sheetState = sheetState, containerColor = BgDark, dragHandle = null) {
+            PlayerSheetContent(
+                currentTrack, isPlaying, positionMs, durationMs, shuffleEnabled, repeatMode,
+                if (waveMode == "NONE") null else waveLabel, isServerOnline, isLoadingAi, activeUrl, syncToken,
+                { isPlayerSheetOpen = false }, { controller?.seekTo(it) },
+                { shuffleEnabled = !shuffleEnabled }, { repeatMode = (repeatMode + 1) % 3 },
+                { if (isPlaying) controller?.pause() else controller?.play() }, { playPrev() }, { playNext(false) },
+                { onLike() }, { onDislike() }, { currentTrack?.let { startOfflineWave(it) } }, { currentTrack?.let { startAiWave("track", it) } }
+            )
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            Row(Modifier.fillMaxWidth().background(BgDark).padding(horizontal = 14.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column {
+                    Text("AimpAI (${tracks.size})", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = AccentYellow)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(if (isServerOnline) OnlineGreen else OfflineGray))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (isServerOnline) (if (isEngineRunning) "ПК Онлайн • ИИ активен" else "ПК Онлайн • Шлюз готов") else "Офлайн-режим", fontSize = 11.sp, color = if (isServerOnline) OnlineGreen else TextSecondary)
+                    }
+                }
+                IconButton(onClick = { showSyncDialog = true }) { Icon(Icons.Default.Sync, "Sync", tint = AccentYellow) }
+            }
+        },
+        bottomBar = {
+            Column(Modifier.background(BgDark)) {
+                if (currentTrack != null) {
+                    Surface(color = CardDark, shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).clickable { isPlayerSheetOpen = true }) {
+                        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(currentTrack!!.title, fontWeight = FontWeight.Bold, color = AccentYellow, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(currentTrack!!.artist, fontSize = 12.sp, color = TextSecondary, maxLines = 1)
+                            }
+                            IconButton(onClick = { onDislike() }) { Icon(Icons.Default.ThumbDown, "Dislike", tint = TextSecondary) }
+                            IconButton(onClick = { if (isPlaying) controller?.pause() else controller?.play() }) { Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Play", tint = AccentYellow) }
+                            IconButton(onClick = { playNext(false) }, enabled = !isLoadingAi) { Icon(Icons.Default.SkipNext, "Next", tint = if (isLoadingAi) OfflineGray else TextPrimary) }
+                        }
+                    }
+                }
+                NavigationBar(containerColor = BgDark, tonalElevation = 0.dp) {
+                    NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 }, icon = { Icon(Icons.Default.QueueMusic, null) }, label = { Text("Треки") })
+                    NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 }, icon = { Icon(Icons.Default.Waves, null) }, label = { Text("Волна") })
+                }
+            }
+        }
+    ) { pad ->
+        Box(Modifier.fillMaxSize().background(BgDark).padding(pad)) {
+            when (selectedTab) {
+                0 -> TracksTab(tracks, searchQuery, { searchQuery = it }, listFilter, { listFilter = it }, onlineResults, isSearchingOnline,
+                    { activeUrl?.let { url -> scope.launch { isSearchingOnline = true; onlineResults = syncManager.searchOnline(url, syncToken, searchQuery); isSearchingOnline = false } } },
+                    { item, save -> activeUrl?.let { url -> scope.launch { isSearchingOnline = true; val tid = syncManager.addAndDownloadOnlineTrack(url, syncToken, item, save, maxCacheMb); tracks = db.getAllTracks(); isSearchingOnline = false; if (tid != null) { tracks.find { it.id == tid }?.let { waveMode = "NONE"; playTrack(it) }; if (save) listFilter = 0 } } } },
+                    currentTrack, isServerOnline, bulkDownloadStatus, { startBulkOffline() },
+                    { waveMode = "NONE"; playTrack(it) }, { startOfflineWave(it) }, { startAiWave("track", it) },
+                    { tr -> scope.launch { if (tr.isDownloaded) db.removeLocalFileOnly(tr.id) else activeUrl?.let { syncManager.downloadTrackToCache(it, syncToken, tr, pin = true, maxCacheMb = maxCacheMb) }; tracks = db.getAllTracks() } })
+                1 -> WaveTab(waveMode, waveLabel, isServerOnline, isEngineRunning, isEngineBusy,
+                    { en -> activeUrl?.let { u -> scope.launch { isEngineBusy = true; isEngineRunning = en; val ok = syncManager.setAiEngineState(u, syncToken, en); isEngineRunning = ok; delay(1200L); isEngineBusy = false } } },
+                    isLoadingAi, aiQueue, cacheMb, pinnedMb, maxCacheMb, bulkDownloadStatus,
+                    { mb -> maxCacheMb = mb; prefs.edit().putInt("max_cache_mb", mb).apply(); syncManager.enforceCacheLimit(mb); tracks = db.getAllTracks() },
+                    { syncManager.enforceCacheLimit(0); tracks = db.getAllTracks() }, { startBulkOffline() },
+                    { startAiWave("general") }, { startOfflineWave(null) },
+                    { waveMode = "NONE"; waveLabel = "Волна выключена"; aiQueue = emptyList(); activeUrl?.let { u -> scope.launch { isEngineBusy = true; isEngineRunning = syncManager.setAiEngineState(u, syncToken, false); isEngineBusy = false } } })
+            }
+        }
+    }
+
+    if (showSyncDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!isSyncing) showSyncDialog = false },
+            title = { Text("Подключение и каталог", color = AccentYellow) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = localUrl, onValueChange = { localUrl = it }, label = { Text("Локальный Wi-Fi") }, singleLine = true)
+                    OutlinedTextField(value = remoteUrl, onValueChange = { remoteUrl = it }, label = { Text("Внешний адрес (туннель)") }, singleLine = true)
+                    OutlinedTextField(value = syncToken, onValueChange = { syncToken = it }, label = { Text("Токен") }, singleLine = true)
+                    if (syncStatus.isNotEmpty()) Text(syncStatus, fontSize = 12.sp, color = AccentYellow)
+                }
+            },
+            confirmButton = {
+                Button(enabled = !isSyncing, onClick = {
+                    prefs.edit().putString("server_url", localUrl).putString("remote_url", remoteUrl).putString("sync_token", syncToken).apply()
+                    scope.launch {
+                        isSyncing = true
+                        val res = syncManager.resolveActiveUrl(localUrl, remoteUrl)
+                        activeUrl = res?.first; isEngineRunning = res?.second ?: false
+                        syncStatus = if (activeUrl == null) "Сервер недоступен" else syncManager.syncCatalogWithPc(activeUrl!!, syncToken) { syncStatus = it }.getOrElse { "Ошибка: ${it.message}" }
+                        tracks = db.getAllTracks(); isSyncing = false
+                    }
+                }) { Text("Синхронизировать") }
+            },
+            dismissButton = { TextButton(enabled = !isSyncing, onClick = { showSyncDialog = false }) { Text("Закрыть") } }
+        )
+    }
+}

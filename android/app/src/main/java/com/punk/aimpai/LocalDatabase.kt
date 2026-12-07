@@ -53,10 +53,11 @@ class LocalDatabase(context: Context) : SQLiteOpenHelper(context, "aimpai_mobile
         val cur = readableDatabase.rawQuery("SELECT local_path, is_pinned, last_accessed FROM tracks WHERE id = ?", arrayOf(id.toString()))
         var path = ""; var pinned = 0; var accessed = 0L
         cur.use { if (it.moveToFirst()) { path = it.getString(0) ?: ""; pinned = it.getInt(1); accessed = it.getLong(2) } }
+        val isCollection = if (id < 1_000_000 || weight >= 1.3f) 1 else pinned
         val v = ContentValues().apply {
             put("id", id); put("artist", artist); put("title", title); put("file_name", fileName)
             put("local_path", path); put("taste_weight", weight); put("play_count", pcount)
-            put("is_pinned", if (weight >= 1.3f) 1 else pinned); put("last_accessed", accessed)
+            put("is_pinned", isCollection); put("last_accessed", accessed)
             if (emb != null) put("embedding", VectorUtils.floatArrayToBytes(emb))
         }
         writableDatabase.insertWithOnConflict("tracks", null, v, SQLiteDatabase.CONFLICT_REPLACE)
@@ -76,19 +77,30 @@ class LocalDatabase(context: Context) : SQLiteOpenHelper(context, "aimpai_mobile
     }
 
     fun adjustTrackWeight(id: Int, delta: Float, pinOnLike: Boolean = false): Float {
-        val cur = readableDatabase.rawQuery("SELECT taste_weight, is_pinned FROM tracks WHERE id = ?", arrayOf(id.toString()))
-        var w = 1.0f; var pin = 0
-        cur.use { if (it.moveToFirst()) { w = it.getFloat(0); pin = it.getInt(1) } }
+        val cur = readableDatabase.rawQuery("SELECT taste_weight FROM tracks WHERE id = ?", arrayOf(id.toString()))
+        var w = 1.0f
+        cur.use { if (it.moveToFirst()) w = it.getFloat(0) }
         val newW = (w + delta).coerceIn(0.15f, 3.0f)
         val v = ContentValues().apply { put("taste_weight", newW); if (pinOnLike) put("is_pinned", 1) }
         writableDatabase.update("tracks", v, "id = ?", arrayOf(id.toString()))
         return newW
     }
 
+    fun unpinAndDeleteCache(id: Int) {
+        val cur = readableDatabase.rawQuery("SELECT local_path FROM tracks WHERE id = ?", arrayOf(id.toString()))
+        cur.use { if (it.moveToFirst()) { val p = it.getString(0); if (!p.isNullOrEmpty()) File(p).delete() } }
+        if (id >= 1_000_000) {
+            writableDatabase.delete("tracks", "id = ?", arrayOf(id.toString()))
+        } else {
+            val v = ContentValues().apply { put("local_path", ""); put("is_pinned", 0); put("taste_weight", 1.0f) }
+            writableDatabase.update("tracks", v, "id = ?", arrayOf(id.toString()))
+        }
+    }
+
     fun removeLocalFileOnly(id: Int) {
         val cur = readableDatabase.rawQuery("SELECT local_path FROM tracks WHERE id = ?", arrayOf(id.toString()))
         cur.use { if (it.moveToFirst()) { val p = it.getString(0); if (!p.isNullOrEmpty()) File(p).delete() } }
-        val v = ContentValues().apply { put("local_path", ""); put("is_pinned", 0) }
+        val v = ContentValues().apply { put("local_path", "") }
         writableDatabase.update("tracks", v, "id = ?", arrayOf(id.toString()))
     }
 

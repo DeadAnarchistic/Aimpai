@@ -39,38 +39,74 @@ fun formatTime(ms: Long): String {
 fun TracksTab(
     tracks: List<LocalTrack>, searchQuery: String, onSearchChange: (String) -> Unit,
     listFilter: Int, onChangeFilter: (Int) -> Unit,
+    selectedArtist: String?, onSelectArtist: (String?) -> Unit,
     onlineResults: List<OnlineSearchItem>, isSearchingOnline: Boolean,
     onSearchOnline: () -> Unit, onPickOnlineItem: (OnlineSearchItem, Boolean) -> Unit,
     currentTrack: LocalTrack?, isServerOnline: Boolean, bulkDownloadStatus: String,
-    onDownloadAllOffline: () -> Unit,
+    onSaveAllToCache: () -> Unit, onDownloadAllToMusic: () -> Unit,
     onPlayTrack: (LocalTrack) -> Unit, onOfflineWave: (LocalTrack) -> Unit,
-    onAiWave: (LocalTrack) -> Unit, onTogglePin: (LocalTrack) -> Unit
+    onAiWave: (LocalTrack) -> Unit, onUnlikeTrack: (LocalTrack) -> Unit,
+    onExportTrackToMusic: (LocalTrack) -> Unit
 ) {
-    val filtered = remember(tracks, searchQuery, listFilter) {
-        tracks.filter { tr ->
-            (listFilter != 1 || tr.isDownloaded) &&
+    val collection = remember(tracks) { tracks.filter { it.isPinned } }
+    val artistsWithCount = remember(collection) {
+        collection.groupBy { it.artist.trim().ifEmpty { "Неизвестный" } }
+            .map { (art, list) -> art to list.size }
+            .sortedBy { it.first.lowercase() }
+    }
+    val filtered = remember(collection, searchQuery, selectedArtist) {
+        collection.filter { tr ->
+            (selectedArtist == null || tr.artist.equals(selectedArtist, ignoreCase = true)) &&
             (searchQuery.isBlank() || tr.artist.contains(searchQuery, true) || tr.title.contains(searchQuery, true))
         }
     }
+    var artistMenuOpen by remember { mutableStateOf(false) }
+    var actionsMenuOpen by remember { mutableStateOf(false) }
+
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         OutlinedTextField(
             value = searchQuery, onValueChange = onSearchChange, singleLine = true,
-            placeholder = { Text("Поиск трека или исполнителя...", color = TextSecondary) },
-            trailingIcon = { if (listFilter == 2) IconButton(onClick = onSearchOnline) { Icon(Icons.Default.Search, "Search", tint = AccentYellow) } },
+            placeholder = { Text(if (listFilter == 1) "Поиск в сети..." else "Поиск в коллекции...", color = TextSecondary) },
+            trailingIcon = {
+                if (listFilter == 1) IconButton(onClick = onSearchOnline) { Icon(Icons.Default.Search, "Search", tint = AccentYellow) }
+                else if (searchQuery.isNotEmpty()) IconButton(onClick = { onSearchChange("") }) { Icon(Icons.Default.Close, "Clear", tint = TextSecondary) }
+            },
             modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)
         )
-        Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = listFilter == 0, onClick = { onChangeFilter(0) }, label = { Text("Все (${tracks.size})") })
-            FilterChip(selected = listFilter == 1, onClick = { onChangeFilter(1) }, label = { Text("Офлайн (${tracks.count { it.isDownloaded }})") })
-            FilterChip(selected = listFilter == 2, enabled = isServerOnline, onClick = { onChangeFilter(2); if (searchQuery.isNotBlank()) onSearchOnline() }, label = { Text("🌐 В сети") })
-        }
-        if (listFilter == 1 && isServerOnline) {
-            OutlinedButton(onClick = onDownloadAllOffline, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-                Icon(Icons.Default.DownloadForOffline, null, tint = AccentYellow); Spacer(Modifier.width(8.dp))
-                Text(bulkDownloadStatus.ifEmpty { "⬇ Сохранить всю коллекцию в офлайн" }, color = AccentYellow, fontSize = 13.sp)
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = listFilter == 0, onClick = { onChangeFilter(0) }, label = { Text("Моя коллекция (${collection.size})") })
+            FilterChip(selected = listFilter == 1, enabled = isServerOnline, onClick = { onChangeFilter(1); if (searchQuery.isNotBlank()) onSearchOnline() }, label = { Text("🌐 В сети") })
+            Spacer(Modifier.weight(1f))
+            if (listFilter == 0) {
+                Box {
+                    IconButton(onClick = { artistMenuOpen = true }, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Default.Person, "Исполнители", tint = if (selectedArtist != null) AccentYellow else TextSecondary)
+                    }
+                    DropdownMenu(expanded = artistMenuOpen, onDismissRequest = { artistMenuOpen = false }) {
+                        DropdownMenuItem(text = { Text("Все исполнители (${collection.size})", fontWeight = FontWeight.Bold) }, onClick = { onSelectArtist(null); artistMenuOpen = false })
+                        artistsWithCount.forEach { (art, cnt) ->
+                            DropdownMenuItem(text = { Text("$art ($cnt)", maxLines = 1, overflow = TextOverflow.Ellipsis) }, onClick = { onSelectArtist(art); artistMenuOpen = false })
+                        }
+                    }
+                }
+                Box {
+                    IconButton(onClick = { actionsMenuOpen = true }, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Default.MoreVert, "Действия", tint = AccentYellow)
+                    }
+                    DropdownMenu(expanded = actionsMenuOpen, onDismissRequest = { actionsMenuOpen = false }) {
+                        DropdownMenuItem(leadingIcon = { Icon(Icons.Default.CloudDownload, null, tint = AccentYellow) }, text = { Text("Сохранить все (в кэш)") }, enabled = isServerOnline, onClick = { actionsMenuOpen = false; onSaveAllToCache() })
+                        DropdownMenuItem(leadingIcon = { Icon(Icons.Default.Download, null, tint = OnlineGreen) }, text = { Text("Скачать все (в Music)") }, onClick = { actionsMenuOpen = false; onDownloadAllToMusic() })
+                    }
+                }
             }
         }
-        if (listFilter == 2) {
+        if (listFilter == 0 && selectedArtist != null) {
+            InputChip(selected = true, onClick = { onSelectArtist(null) }, label = { Text("Исполнитель: $selectedArtist") }, trailingIcon = { Icon(Icons.Default.Close, null, Modifier.size(16.dp)) }, modifier = Modifier.padding(bottom = 4.dp))
+        }
+        if (listFilter == 0 && bulkDownloadStatus.isNotEmpty()) {
+            Text(bulkDownloadStatus, fontSize = 12.sp, color = AccentYellow, modifier = Modifier.padding(bottom = 6.dp))
+        }
+        if (listFilter == 1) {
             if (isSearchingOnline) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp), color = AccentYellow, trackColor = CardDark)
             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(onlineResults) { item ->
@@ -80,7 +116,7 @@ fun TracksTab(
                                 Text(item.title, fontWeight = FontWeight.SemiBold, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text("${item.artist} ${if (item.duration.isNotEmpty()) "• ${item.duration}" else ""}", fontSize = 12.sp, color = TextSecondary)
                             }
-                            IconButton(onClick = { onPickOnlineItem(item, true) }) { Icon(Icons.Default.Download, "Save", tint = OnlineGreen) }
+                            IconButton(onClick = { onPickOnlineItem(item, true) }) { Icon(Icons.Default.FavoriteBorder, "В коллекцию", tint = AccentYellow) }
                         }
                     }
                 }
@@ -97,8 +133,7 @@ fun TracksTab(
                         Column(Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(tr.title, fontWeight = FontWeight.SemiBold, color = if (isCur) AccentYellow else if (canPlay) TextPrimary else TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
-                                if (tr.isPinned) Icon(Icons.Default.Favorite, null, tint = AccentYellow, modifier = Modifier.padding(start = 6.dp).size(13.dp))
-                                else if (tr.isDownloaded) Icon(Icons.Default.DownloadDone, null, tint = OnlineGreen, modifier = Modifier.padding(start = 6.dp).size(13.dp))
+                                if (tr.isDownloaded) Icon(Icons.Default.DownloadDone, null, tint = OnlineGreen, modifier = Modifier.padding(start = 6.dp).size(13.dp))
                             }
                             Text(tr.artist, fontSize = 12.sp, color = TextSecondary, maxLines = 1)
                         }
@@ -107,7 +142,8 @@ fun TracksTab(
                             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                 DropdownMenuItem(text = { Text("✨ ИИ-волна от трека") }, enabled = isServerOnline, onClick = { menuOpen = false; onAiWave(tr) })
                                 DropdownMenuItem(text = { Text("🌊 Офлайн-волна от трека") }, enabled = tr.isDownloaded, onClick = { menuOpen = false; onOfflineWave(tr) })
-                                DropdownMenuItem(text = { Text(if (tr.isDownloaded) "🗑 Удалить из памяти" else "⬇ Сохранить офлайн") }, enabled = tr.isDownloaded || isServerOnline, onClick = { menuOpen = false; onTogglePin(tr) })
+                                DropdownMenuItem(text = { Text("⬇ Скачать в Music") }, enabled = tr.isDownloaded || isServerOnline, onClick = { menuOpen = false; onExportTrackToMusic(tr) })
+                                DropdownMenuItem(text = { Text("💔 Убрать из коллекции") }, onClick = { menuOpen = false; onUnlikeTrack(tr) })
                             }
                         }
                     }
@@ -123,7 +159,8 @@ fun WaveTab(
     isEngineRunning: Boolean, isEngineBusy: Boolean, onToggleEngine: (Boolean) -> Unit,
     isLoadingAi: Boolean, aiQueue: List<LocalTrack>,
     cacheMb: Int, pinnedMb: Int, maxCacheMb: Int, bulkDownloadStatus: String,
-    onChangeMaxCache: (Int) -> Unit, onClearCache: () -> Unit, onDownloadAllOffline: () -> Unit,
+    onChangeMaxCache: (Int) -> Unit, onClearCache: () -> Unit,
+    onSaveAllToCache: () -> Unit, onDownloadAllToMusic: () -> Unit,
     onStartGeneralAi: () -> Unit, onStartGeneralOffline: () -> Unit, onStopWave: () -> Unit
 ) {
     Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -156,7 +193,7 @@ fun WaveTab(
         Surface(shape = RoundedCornerShape(12.dp), color = CardDark, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Автокэш: $cacheMb / $maxCacheMb МБ • Офлайн: $pinnedMb МБ", fontSize = 12.sp, color = TextSecondary)
+                    Text("Автокэш: $cacheMb / $maxCacheMb МБ • Коллекция: $pinnedMb МБ", fontSize = 12.sp, color = TextSecondary)
                     TextButton(onClick = onClearCache) { Text("Очистить", fontSize = 12.sp, color = AccentYellow) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -164,9 +201,17 @@ fun WaveTab(
                         FilterChip(selected = maxCacheMb == mb, onClick = { onChangeMaxCache(mb) }, label = { Text(lbl, fontSize = 12.sp) })
                     }
                 }
-                OutlinedButton(enabled = isServerOnline, onClick = onDownloadAllOffline, modifier = Modifier.fillMaxWidth()) {
-                    Text(bulkDownloadStatus.ifEmpty { "⬇ Сохранить всю коллекцию в офлайн" }, color = AccentYellow, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(enabled = isServerOnline, onClick = onSaveAllToCache, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Default.CloudDownload, null, tint = AccentYellow, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp))
+                        Text("Сохранить все", color = AccentYellow, fontSize = 12.sp, maxLines = 1)
+                    }
+                    OutlinedButton(onClick = onDownloadAllToMusic, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Default.Download, null, tint = OnlineGreen, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp))
+                        Text("Скачать все", color = OnlineGreen, fontSize = 12.sp, maxLines = 1)
+                    }
                 }
+                if (bulkDownloadStatus.isNotEmpty()) Text(bulkDownloadStatus, fontSize = 12.sp, color = AccentYellow)
             }
         }
     }
@@ -182,6 +227,7 @@ fun PlayerSheetContent(
     onLike: () -> Unit, onDislike: () -> Unit,
     onOfflineWaveByTrack: () -> Unit, onAiWaveByTrack: () -> Unit
 ) {
+    val isInCollection = currentTrack?.isPinned == true
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onCollapse) { Icon(Icons.Default.KeyboardArrowDown, "Collapse", modifier = Modifier.size(32.dp), tint = TextPrimary) }
@@ -216,10 +262,14 @@ fun PlayerSheetContent(
             IconButton(onClick = onToggleRepeat) { Icon(if (repeatMode == 2) Icons.Default.RepeatOne else Icons.Default.Repeat, "Repeat", tint = if (repeatMode > 0) AccentYellow else TextSecondary) }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            FilledTonalIconButton(onClick = onDislike, enabled = currentTrack != null) { Icon(Icons.Default.ThumbDown, "Dislike", tint = TextSecondary) }
+            FilledTonalIconButton(onClick = onDislike, enabled = currentTrack != null && !isInCollection) {
+                Icon(Icons.Default.ThumbDown, "Dislike", tint = if (isInCollection) OfflineGray.copy(alpha = 0.35f) else TextSecondary)
+            }
             FilledTonalIconButton(onClick = onOfflineWaveByTrack, enabled = currentTrack != null && currentTrack.isDownloaded) { Icon(Icons.Default.Waves, "Offline Wave", tint = AccentYellow) }
             FilledTonalIconButton(onClick = onAiWaveByTrack, enabled = currentTrack != null && isServerOnline) { Icon(Icons.Default.AutoAwesome, "AI Wave", tint = if (isServerOnline) OnlineGreen else OfflineGray) }
-            FilledTonalIconButton(onClick = onLike, enabled = currentTrack != null) { Icon(Icons.Default.ThumbUp, "Like", tint = if (currentTrack?.isPinned == true) AccentYellow else TextPrimary) }
+            FilledTonalIconButton(onClick = onLike, enabled = currentTrack != null) {
+                Icon(Icons.Default.ThumbUp, "Like", tint = if (isInCollection) AccentYellow else TextPrimary)
+            }
         }
     }
 }

@@ -85,6 +85,12 @@ def get_connection() -> sqlite3.Connection:
         cur.execute("ALTER TABLE wave_state ADD COLUMN last_track_path TEXT DEFAULT ''")
     if "last_position_ms" not in w_cols:
         cur.execute("ALTER TABLE wave_state ADD COLUMN last_position_ms INTEGER DEFAULT 0")
+    if "session_embedding" not in w_cols:
+        cur.execute("ALTER TABLE wave_state ADD COLUMN session_embedding BLOB")
+    if "session_likes" not in w_cols:
+        cur.execute("ALTER TABLE wave_state ADD COLUMN session_likes TEXT DEFAULT '[]'")
+    if "session_skips" not in w_cols:
+        cur.execute("ALTER TABLE wave_state ADD COLUMN session_skips TEXT DEFAULT '[]'")
 
     conn.commit()
     return conn

@@ -1,0 +1,116 @@
+package com.punk.aimpai
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import java.io.File
+
+class LocalDatabase(context: Context) : SQLiteOpenHelper(context, "aimpai_mobile.db", null, 2) {
+
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS tracks (
+                id INTEGER PRIMARY KEY,
+                artist TEXT NOT NULL,
+                title TEXT NOT NULL,
+                file_name TEXT NOT NULL,
+                local_path TEXT NOT NULL DEFAULT '',
+                taste_weight REAL DEFAULT 1.0,
+                play_count INTEGER DEFAULT 0,
+                embedding BLOB,
+                is_pinned INTEGER DEFAULT 0,
+                last_accessed INTEGER DEFAULT 0
+            )
+        """)
+        db.execSQL("CREATE TABLE IF NOT EXISTS disliked_tracks (id INTEGER PRIMARY KEY AUTOINCREMENT, artist TEXT, title TEXT, embedding BLOB)")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldV: Int, newV: Int) {
+        if (oldV < 2) {
+            db.execSQL("ALTER TABLE tracks ADD COLUMN is_pinned INTEGER DEFAULT 0")
+            db.execSQL("ALTER TABLE tracks ADD COLUMN last_accessed INTEGER DEFAULT 0")
+        }
+    }
+
+    fun getAllTracks(): List<LocalTrack> {
+        val list = mutableListOf<LocalTrack>()
+        readableDatabase.rawQuery(
+            "SELECT id, artist, title, file_name, local_path, taste_weight, play_count, embedding, is_pinned, last_accessed FROM tracks ORDER BY id DESC", null
+        ).use { c ->
+            while (c.moveToNext()) {
+                list.add(LocalTrack(
+                    c.getInt(0), c.getString(1), c.getString(2), c.getString(3), c.getString(4) ?: "",
+                    c.getFloat(5), c.getInt(6), VectorUtils.bytesToFloatArray(c.getBlob(7)),
+                    c.getInt(8) == 1, c.getLong(9)
+                ))
+            }
+        }
+        return list
+    }
+
+    fun upsertMetadata(id: Int, artist: String, title: String, fileName: String, weight: Float, pcount: Int, emb: FloatArray?) {
+        val cur = readableDatabase.rawQuery("SELECT local_path, is_pinned, last_accessed FROM tracks WHERE id = ?", arrayOf(id.toString()))
+        var path = ""; var pinned = 0; var accessed = 0L
+        cur.use { if (it.moveToFirst()) { path = it.getString(0) ?: ""; pinned = it.getInt(1); accessed = it.getLong(2) } }
+        val v = ContentValues().apply {
+            put("id", id); put("artist", artist); put("title", title); put("file_name", fileName)
+            put("local_path", path); put("taste_weight", weight); put("play_count", pcount)
+            put("is_pinned", if (weight >= 1.3f) 1 else pinned); put("last_accessed", accessed)
+            if (emb != null) put("embedding", VectorUtils.floatArrayToBytes(emb))
+        }
+        writableDatabase.insertWithOnConflict("tracks", null, v, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun setTrackFile(id: Int, localPath: String, pinned: Boolean? = null) {
+        val v = ContentValues().apply {
+            put("local_path", localPath); put("last_accessed", System.currentTimeMillis())
+            if (pinned != null) put("is_pinned", if (pinned) 1 else 0)
+        }
+        writableDatabase.update("tracks", v, "id = ?", arrayOf(id.toString()))
+    }
+
+    fun touchTrack(id: Int) {
+        val v = ContentValues().apply { put("last_accessed", System.currentTimeMillis()) }
+        writableDatabase.update("tracks", v, "id = ?", arrayOf(id.toString()))
+    }
+
+    fun adjustTrackWeight(id: Int, delta: Float, pinOnLike: Boolean = false): Float {
+        val cur = readableDatabase.rawQuery("SELECT taste_weight, is_pinned FROM tracks WHERE id = ?", arrayOf(id.toString()))
+        var w = 1.0f; var pin = 0
+        cur.use { if (it.moveToFirst()) { w = it.getFloat(0); pin = it.getInt(1) } }
+        val newW = (w + delta).coerceIn(0.15f, 3.0f)
+        val v = ContentValues().apply { put("taste_weight", newW); if (pinOnLike) put("is_pinned", 1) }
+        writableDatabase.update("tracks", v, "id = ?", arrayOf(id.toString()))
+        return newW
+    }
+
+    fun removeLocalFileOnly(id: Int) {
+        val cur = readableDatabase.rawQuery("SELECT local_path FROM tracks WHERE id = ?", arrayOf(id.toString()))
+        cur.use { if (it.moveToFirst()) { val p = it.getString(0); if (!p.isNullOrEmpty()) File(p).delete() } }
+        val v = ContentValues().apply { put("local_path", ""); put("is_pinned", 0) }
+        writableDatabase.update("tracks", v, "id = ?", arrayOf(id.toString()))
+    }
+
+    fun replaceDislikedTracks(items: List<DislikedTrack>) {
+        writableDatabase.beginTransaction()
+        try {
+            writableDatabase.delete("disliked_tracks", null, null)
+            for (item in items) {
+                val v = ContentValues().apply { put("artist", item.artist); put("title", item.title); put("embedding", VectorUtils.floatArrayToBytes(item.embedding)) }
+                writableDatabase.insert("disliked_tracks", null, v)
+            }
+            writableDatabase.setTransactionSuccessful()
+        } finally { writableDatabase.endTransaction() }
+    }
+
+    fun getAllDisliked(): List<DislikedTrack> {
+        val list = mutableListOf<DislikedTrack>()
+        readableDatabase.rawQuery("SELECT artist, title, embedding FROM disliked_tracks", null).use { c ->
+            while (c.moveToNext()) list.add(DislikedTrack(c.getString(0) ?: "", c.getString(1) ?: "", VectorUtils.bytesToFloatArray(c.getBlob(2))))
+        }
+        return list
+    }
+
+    fun deleteTrackById(id: Int) { writableDatabase.delete("tracks", "id = ?", arrayOf(id.toString())) }
+}

@@ -1,8 +1,10 @@
+import json
 import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
+import numpy as np
 from aimpai.db import HDD_MUSIC_DIR, TEMP_CACHE_DIR, get_connection
 
 TEMP_ID_OFFSET = 1_000_000
@@ -33,15 +35,12 @@ def _resolve_seed_track(conn, seed_track_id: int) -> tuple[str, str, str] | None
     if seed_track_id >= TEMP_ID_OFFSET:
         tid = seed_track_id - TEMP_ID_OFFSET
         row = cur.execute("SELECT artist, title, file_path FROM temp_tracks WHERE id = ?", (tid,)).fetchone()
-        if row:
-            return row[0], row[1], row[2] or ""
-        return None
+        return (row[0], row[1], row[2] or "") if row else None
     row = cur.execute("SELECT artist, title, file_path FROM main_library WHERE id = ?", (seed_track_id,)).fetchone()
     return (row[0], row[1], row[2] or "") if row else None
 
 
 def trigger_pc_wave(mode: str, seed_track_id: int | None) -> tuple[str, bool]:
-    """Возвращает (label, seed_changed)."""
     ensure_recommender_running()
     conn = get_connection()
     cur = conn.cursor()
@@ -57,6 +56,7 @@ def trigger_pc_wave(mode: str, seed_track_id: int | None) -> tuple[str, bool]:
             if not prev or not prev[0] or prev[1] != art or prev[2] != tit:
                 seed_changed = True
                 cur.execute("DELETE FROM temp_tracks WHERE wave_type IN ('track', 'served')")
+                cur.execute("UPDATE wave_state SET session_embedding = NULL, session_likes = '[]', session_skips = '[]' WHERE id = 1")
             cur.execute(
                 "UPDATE wave_state SET track_active = 1, general_active = 0, seed_artist = ?, seed_title = ?, seed_path = ? WHERE id = 1",
                 (art, tit, fpath)
@@ -66,11 +66,69 @@ def trigger_pc_wave(mode: str, seed_track_id: int | None) -> tuple[str, bool]:
         if not prev or not prev[0]:
             seed_changed = True
             cur.execute("DELETE FROM temp_tracks WHERE wave_type IN ('general', 'served')")
+            cur.execute("UPDATE wave_state SET session_embedding = NULL, session_likes = '[]', session_skips = '[]' WHERE id = 1")
         cur.execute("UPDATE wave_state SET general_active = 1, track_active = 0 WHERE id = 1")
 
     conn.commit()
     conn.close()
     return label, seed_changed
+
+
+def register_session_feedback(artist: str, title: str, is_positive: bool = True):
+    if not artist and not title:
+        return
+    conn = get_connection()
+    cur = conn.cursor()
+    row = cur.execute("SELECT session_likes, session_skips, session_embedding FROM wave_state WHERE id = 1").fetchone()
+    if not row:
+        conn.close()
+        return
+
+    try:
+        likes = json.loads(row[0] or "[]")
+    except Exception:
+        likes = []
+    try:
+        skips = json.loads(row[1] or "[]")
+    except Exception:
+        skips = []
+
+    entry = {"artist": artist, "title": title}
+    if is_positive:
+        likes = [x for x in likes if x != entry][-3:] + [entry]
+        skips = []
+    else:
+        skips = [x for x in skips if x != entry][-3:] + [entry]
+        if len(skips) >= 2:
+            cur.execute("DELETE FROM temp_tracks WHERE wave_type IN ('general', 'track')")
+
+    m_row = cur.execute("SELECT embedding FROM main_library WHERE artist = ? AND title = ?", (artist, title)).fetchone()
+    track_blob = m_row[0] if (m_row and m_row[0]) else None
+    if not track_blob:
+        d_row = cur.execute("SELECT embedding FROM disliked_tracks WHERE artist = ? AND title = ?", (artist, title)).fetchone()
+        track_blob = d_row[0] if (d_row and d_row[0]) else None
+
+    sess_blob = row[2]
+    if track_blob:
+        t_vec = np.frombuffer(track_blob, dtype=np.float32)
+        if t_vec.shape == (512,):
+            if sess_blob:
+                s_vec = np.frombuffer(sess_blob, dtype=np.float32)
+                if s_vec.shape == (512,):
+                    alpha = 0.30 if is_positive else -0.25
+                    new_vec = s_vec + alpha * t_vec
+                    norm = np.linalg.norm(new_vec)
+                    if norm > 1e-8:
+                        sess_blob = (new_vec / norm).astype(np.float32).tobytes()
+            elif is_positive:
+                sess_blob = t_vec.astype(np.float32).tobytes()
+
+    cur.execute(
+        "UPDATE wave_state SET session_likes = ?, session_skips = ?, session_embedding = ? WHERE id = 1",
+        (json.dumps(likes, ensure_ascii=False), json.dumps(skips, ensure_ascii=False), sess_blob)
+    )
+    conn.commit()
+    conn.close()
 
 
 def collect_fresh_temp_tracks(wave_type: str, exclude_virtual_ids: set[int], limit: int = 15, wait_sec: float = 25.0) -> list[dict]:
@@ -140,8 +198,10 @@ def promote_temp_track_to_library(virtual_id: int, artist: str = "", title: str 
                 "INSERT OR IGNORE INTO main_library (artist, title, file_path, status, taste_weight) VALUES (?, ?, ?, 'downloaded', 1.35)",
                 (art, tit, str(dst))
             )
-            # Не удаляем запись из temp_tracks сразу, чтобы по этому виртуальному ID можно было сразу запустить новую волну!
             conn.commit()
+        conn.close()
+        register_session_feedback(art, tit, is_positive=True)
+        return True
     conn.close()
     return True
 

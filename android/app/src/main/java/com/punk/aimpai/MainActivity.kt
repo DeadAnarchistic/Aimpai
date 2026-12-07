@@ -58,6 +58,7 @@ fun AimpMobileApp() {
     var selectedTab by remember { mutableIntStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
     var listFilter by remember { mutableIntStateOf(0) }
+    var selectedArtist by remember { mutableStateOf<String?>(null) }
     var onlineResults by remember { mutableStateOf<List<OnlineSearchItem>>(emptyList()) }
     var isSearchingOnline by remember { mutableStateOf(false) }
     var currentTrack by remember { mutableStateOf<LocalTrack?>(null) }
@@ -80,7 +81,7 @@ fun AimpMobileApp() {
     var aiWaveSeedId by remember { mutableStateOf<Int?>(null) }
 
     var showSyncDialog by remember { mutableStateOf(false) }
-    var localUrl by remember { mutableStateOf(prefs.getString("server_url", "http://192.168.3.20:8765") ?: "") }
+    var localUrl by remember { mutableStateOf(prefs.getString("server_url", "") ?: "") }
     var remoteUrl by remember { mutableStateOf(prefs.getString("remote_url", "") ?: "") }
     var syncToken by remember { mutableStateOf(prefs.getString("sync_token", "aimpai_local_secret_2026") ?: "") }
     var maxCacheMb by remember { mutableIntStateOf(prefs.getInt("max_cache_mb", 1500)) }
@@ -94,6 +95,7 @@ fun AimpMobileApp() {
     var controller by remember { mutableStateOf<MediaController?>(null) }
 
     val isServerOnline = activeUrl != null
+    val collectionTracks = remember(tracks) { tracks.filter { it.isPinned } }
 
     LaunchedEffect(localUrl, remoteUrl) {
         while (true) {
@@ -119,14 +121,15 @@ fun AimpMobileApp() {
         if (cand.isDownloaded) { startPlaybackFile(cand, cand.localPath, pushHistory); return }
         val url = activeUrl ?: return
         scope.launch {
-            val savedPath = syncManager.downloadTrackToCache(url, syncToken, cand, pin = false, maxCacheMb = maxCacheMb)
+            val savedPath = syncManager.downloadTrackToCache(url, syncToken, cand, pin = cand.isPinned, maxCacheMb = maxCacheMb)
             if (savedPath != null) startPlaybackFile(cand, savedPath, pushHistory)
             else { db.deleteTrackById(cand.id); tracks = db.getAllTracks() }
         }
     }
 
     fun startOfflineWave(cand: LocalTrack?) {
-        val start = cand?.takeIf { it.isDownloaded } ?: tracks.filter { it.isDownloaded }.randomOrNull() ?: return
+        val pool = collectionTracks.filter { it.isDownloaded }.ifEmpty { tracks.filter { it.isDownloaded } }
+        val start = cand?.takeIf { it.isDownloaded } ?: pool.randomOrNull() ?: return
         waveMode = if (cand != null) "OFFLINE_TRACK" else "OFFLINE_GENERAL"
         waveLabel = if (cand != null) "Офлайн волна: ${cand.artist} - ${cand.title}" else "Офлайн волна по вкусу"
         waveTargetVec = start.embedding?.let { WaveEngine.normalize(it) }
@@ -156,6 +159,14 @@ fun AimpMobileApp() {
 
     fun playNext(adaptPositive: Boolean = false) {
         val cur = currentTrack
+        if (cur != null && waveMode == "AI_SERVER") {
+            val act = when {
+                adaptPositive || (durationMs > 0L && positionMs > (durationMs * 3L) / 4L) -> "complete"
+                positionMs in 2000L..19999L -> "skip"
+                else -> null
+            }
+            if (act != null) activeUrl?.let { u -> scope.launch { syncManager.sendFeedback(u, syncToken, cur.id, act) } }
+        }
         if (repeatMode == 2 && cur != null) { playTrack(cur, false); return }
         if (adaptPositive && cur != null && waveMode.startsWith("OFFLINE")) waveTargetVec = WaveEngine.blendPositive(waveTargetVec, cur.embedding, 0.22f)
         if (waveMode == "AI_SERVER") {
@@ -175,10 +186,11 @@ fun AimpMobileApp() {
             return
         }
         if (waveMode.startsWith("OFFLINE")) {
-            val nxt = WaveEngine.pickNextTrack(waveTargetVec, tracks, db.getAllDisliked(), waveRecentIds, waveHistory.map { it.artist }, sessionDislikedIds)
+            val pool = collectionTracks.ifEmpty { tracks }
+            val nxt = WaveEngine.pickNextTrack(waveTargetVec, pool, db.getAllDisliked(), waveRecentIds, waveHistory.map { it.artist }, sessionDislikedIds)
             if (nxt != null) { playTrack(nxt); return }
         }
-        val pool = if (isServerOnline) tracks else tracks.filter { it.isDownloaded }
+        val pool = if (isServerOnline) collectionTracks else collectionTracks.filter { it.isDownloaded }
         if (pool.isEmpty()) return
         if (shuffleEnabled) { playTrack(pool.random()); return }
         val idx = pool.indexOfFirst { it.id == cur?.id }
@@ -189,13 +201,22 @@ fun AimpMobileApp() {
     fun playPrev() {
         if (positionMs > 3000L) { controller?.seekTo(0L); return }
         if (waveHistory.size > 1) { val prev = waveHistory[waveHistory.size - 2]; waveHistory = waveHistory.dropLast(1); playTrack(prev, false); return }
-        val pool = if (isServerOnline) tracks else tracks.filter { it.isDownloaded }
+        val pool = if (isServerOnline) collectionTracks else collectionTracks.filter { it.isDownloaded }
         val idx = pool.indexOfFirst { it.id == currentTrack?.id }
         if (idx > 0) playTrack(pool[idx - 1], false)
     }
 
     fun onLike() {
         val t = currentTrack ?: return
+        if (t.isPinned) {
+            scope.launch {
+                syncManager.unlikeAndRemoveTrack(activeUrl, syncToken, t)
+                tracks = db.getAllTracks()
+                currentTrack = tracks.find { it.id == t.id } ?: t.copy(isPinned = false, localPath = "")
+                sessionLikedIds = sessionLikedIds - t.id
+            }
+            return
+        }
         db.adjustTrackWeight(t.id, 0.35f, pinOnLike = true); tracks = db.getAllTracks(); currentTrack = tracks.find { it.id == t.id }
         sessionLikedIds = sessionLikedIds + t.id; sessionDislikedIds = sessionDislikedIds - t.id
         waveTargetVec = WaveEngine.blendPositive(waveTargetVec, t.embedding, 0.35f)
@@ -207,6 +228,7 @@ fun AimpMobileApp() {
 
     fun onDislike() {
         val t = currentTrack ?: return
+        if (t.isPinned) return
         db.adjustTrackWeight(t.id, -0.35f); tracks = db.getAllTracks()
         sessionDislikedIds = sessionDislikedIds + t.id; sessionLikedIds = sessionLikedIds - t.id
         waveTargetVec = WaveEngine.repelNegative(waveTargetVec, t.embedding, 0.32f)
@@ -235,9 +257,8 @@ fun AimpMobileApp() {
     }
 
     val (cacheMb, pinnedMb) = remember(tracks) { syncManager.getCacheStatsMb() }
-    val startBulkOffline = {
-        activeUrl?.let { u -> scope.launch { syncManager.downloadAllLibrary(u, syncToken) { bulkDownloadStatus = it }; tracks = db.getAllTracks() } }
-    }
+    val saveAllToCache = { activeUrl?.let { u -> scope.launch { syncManager.saveAllCollectionToCache(u, syncToken) { bulkDownloadStatus = it }; tracks = db.getAllTracks() } } }
+    val downloadAllToMusic = { scope.launch { syncManager.downloadAllToPublicMusic(activeUrl, syncToken) { bulkDownloadStatus = it } } }
 
     @OptIn(ExperimentalMaterial3Api::class)
     if (isPlayerSheetOpen && currentTrack != null) {
@@ -258,7 +279,7 @@ fun AimpMobileApp() {
         topBar = {
             Row(Modifier.fillMaxWidth().background(BgDark).padding(horizontal = 14.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column {
-                    Text("AimpAI (${tracks.size})", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = AccentYellow)
+                    Text("AimpAI (${collectionTracks.size})", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = AccentYellow)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(8.dp).clip(CircleShape).background(if (isServerOnline) OnlineGreen else OfflineGray))
                         Spacer(Modifier.width(6.dp))
@@ -271,20 +292,21 @@ fun AimpMobileApp() {
         bottomBar = {
             Column(Modifier.background(BgDark)) {
                 if (currentTrack != null) {
+                    val curInCol = currentTrack!!.isPinned
                     Surface(color = CardDark, shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).clickable { isPlayerSheetOpen = true }) {
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(currentTrack!!.title, fontWeight = FontWeight.Bold, color = AccentYellow, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(currentTrack!!.artist, fontSize = 12.sp, color = TextSecondary, maxLines = 1)
                             }
-                            IconButton(onClick = { onDislike() }) { Icon(Icons.Default.ThumbDown, "Dislike", tint = TextSecondary) }
+                            IconButton(onClick = { onDislike() }, enabled = !curInCol) { Icon(Icons.Default.ThumbDown, "Dislike", tint = if (curInCol) OfflineGray.copy(alpha = 0.35f) else TextSecondary) }
                             IconButton(onClick = { if (isPlaying) controller?.pause() else controller?.play() }) { Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Play", tint = AccentYellow) }
                             IconButton(onClick = { playNext(false) }, enabled = !isLoadingAi) { Icon(Icons.Default.SkipNext, "Next", tint = if (isLoadingAi) OfflineGray else TextPrimary) }
                         }
                     }
                 }
                 NavigationBar(containerColor = BgDark, tonalElevation = 0.dp) {
-                    NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 }, icon = { Icon(Icons.Default.QueueMusic, null) }, label = { Text("Треки") })
+                    NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 }, icon = { Icon(Icons.Default.QueueMusic, null) }, label = { Text("Коллекция") })
                     NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 }, icon = { Icon(Icons.Default.Waves, null) }, label = { Text("Волна") })
                 }
             }
@@ -292,17 +314,19 @@ fun AimpMobileApp() {
     ) { pad ->
         Box(Modifier.fillMaxSize().background(BgDark).padding(pad)) {
             when (selectedTab) {
-                0 -> TracksTab(tracks, searchQuery, { searchQuery = it }, listFilter, { listFilter = it }, onlineResults, isSearchingOnline,
+                0 -> TracksTab(tracks, searchQuery, { searchQuery = it }, listFilter, { listFilter = it }, selectedArtist, { selectedArtist = it },
+                    onlineResults, isSearchingOnline,
                     { activeUrl?.let { url -> scope.launch { isSearchingOnline = true; onlineResults = syncManager.searchOnline(url, syncToken, searchQuery); isSearchingOnline = false } } },
                     { item, save -> activeUrl?.let { url -> scope.launch { isSearchingOnline = true; val tid = syncManager.addAndDownloadOnlineTrack(url, syncToken, item, save, maxCacheMb); tracks = db.getAllTracks(); isSearchingOnline = false; if (tid != null) { tracks.find { it.id == tid }?.let { waveMode = "NONE"; playTrack(it) }; if (save) listFilter = 0 } } } },
-                    currentTrack, isServerOnline, bulkDownloadStatus, { startBulkOffline() },
+                    currentTrack, isServerOnline, bulkDownloadStatus, { saveAllToCache() }, { downloadAllToMusic() },
                     { waveMode = "NONE"; playTrack(it) }, { startOfflineWave(it) }, { startAiWave("track", it) },
-                    { tr -> scope.launch { if (tr.isDownloaded) db.removeLocalFileOnly(tr.id) else activeUrl?.let { syncManager.downloadTrackToCache(it, syncToken, tr, pin = true, maxCacheMb = maxCacheMb) }; tracks = db.getAllTracks() } })
+                    { tr -> scope.launch { syncManager.unlikeAndRemoveTrack(activeUrl, syncToken, tr); tracks = db.getAllTracks(); if (currentTrack?.id == tr.id) currentTrack = tracks.find { it.id == tr.id } } },
+                    { tr -> scope.launch { bulkDownloadStatus = "Скачивание: ${tr.title}..."; val ok = syncManager.exportTrackToPublicMusic(activeUrl, syncToken, tr); bulkDownloadStatus = if (ok) "Скачано в Music/AimpAI: ${tr.title}" else "Не удалось скачать" } })
                 1 -> WaveTab(waveMode, waveLabel, isServerOnline, isEngineRunning, isEngineBusy,
                     { en -> activeUrl?.let { u -> scope.launch { isEngineBusy = true; isEngineRunning = en; val ok = syncManager.setAiEngineState(u, syncToken, en); isEngineRunning = ok; delay(1200L); isEngineBusy = false } } },
                     isLoadingAi, aiQueue, cacheMb, pinnedMb, maxCacheMb, bulkDownloadStatus,
                     { mb -> maxCacheMb = mb; prefs.edit().putInt("max_cache_mb", mb).apply(); syncManager.enforceCacheLimit(mb); tracks = db.getAllTracks() },
-                    { syncManager.enforceCacheLimit(0); tracks = db.getAllTracks() }, { startBulkOffline() },
+                    { syncManager.enforceCacheLimit(0); tracks = db.getAllTracks() }, { saveAllToCache() }, { downloadAllToMusic() },
                     { startAiWave("general") }, { startOfflineWave(null) },
                     { waveMode = "NONE"; waveLabel = "Волна выключена"; aiQueue = emptyList(); activeUrl?.let { u -> scope.launch { isEngineBusy = true; isEngineRunning = syncManager.setAiEngineState(u, syncToken, false); isEngineBusy = false } } })
             }

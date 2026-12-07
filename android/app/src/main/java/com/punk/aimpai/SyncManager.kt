@@ -1,6 +1,11 @@
 package com.punk.aimpai
 
+import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -67,7 +72,7 @@ class SyncManager(private val context: Context, private val db: LocalDatabase) {
             }
             db.replaceDislikedTracks(disList)
 
-            db.writableDatabase.execSQL("DELETE FROM tracks WHERE id >= 1000000 AND local_path = ''")
+            db.writableDatabase.execSQL("DELETE FROM tracks WHERE id >= 1000000 AND is_pinned = 0")
             for (i in 0 until tracksArr.length()) {
                 val o = tracksArr.getJSONObject(i)
                 db.upsertMetadata(
@@ -97,11 +102,73 @@ class SyncManager(private val context: Context, private val db: LocalDatabase) {
             }
             if (part.renameTo(target)) {
                 db.setTrackFile(track.id, target.absolutePath, pin)
-                enforceCacheLimit(maxCacheMb)
+                if (!pin) enforceCacheLimit(maxCacheMb)
                 return@withContext target.absolutePath
             }
             null
         } catch (_: Exception) { null }
+    }
+
+    private fun publicDisplayName(track: LocalTrack): String {
+        val raw = "${track.artist} - ${track.title}.mp3".replace(Regex("[\\\\/*?:\"<>|]"), "_")
+        return raw.trim()
+    }
+
+    suspend fun exportTrackToPublicMusic(baseUrl: String?, token: String, track: LocalTrack): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val cachedPath = if (track.isDownloaded) track.localPath
+            else if (!baseUrl.isNullOrBlank()) downloadTrackToCache(baseUrl, token, track, pin = true, maxCacheMb = 999999)
+            else null
+            val src = cachedPath?.let { File(it) }?.takeIf { it.exists() } ?: return@withContext false
+            val dispName = publicDisplayName(track)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val resolver = context.contentResolver
+                resolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Audio.Media._ID),
+                    "${MediaStore.Audio.Media.DISPLAY_NAME} = ?", arrayOf(dispName), null)?.use { if (it.moveToFirst()) return@withContext true }
+                val values = ContentValues().apply {
+                    put(MediaStore.Audio.Media.DISPLAY_NAME, dispName)
+                    put(MediaStore.Audio.Media.TITLE, track.title)
+                    put(MediaStore.Audio.Media.ARTIST, track.artist)
+                    put(MediaStore.Audio.Media.MIME_TYPE, "audio/mpeg")
+                    put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/AimpAI")
+                    put(MediaStore.Audio.Media.IS_PENDING, 1)
+                }
+                val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values) ?: return@withContext false
+                resolver.openOutputStream(uri)?.use { out -> src.inputStream().use { inp -> inp.copyTo(out) } }
+                values.clear(); values.put(MediaStore.Audio.Media.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+                true
+            } else {
+                val pubDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "AimpAI").apply { mkdirs() }
+                src.copyTo(File(pubDir, dispName), overwrite = true)
+                true
+            }
+        } catch (_: Exception) { false }
+    }
+
+    fun removeTrackFromPublicMusic(track: LocalTrack) {
+        try {
+            val dispName = publicDisplayName(track)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val resolver = context.contentResolver
+                resolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Audio.Media._ID),
+                    "${MediaStore.Audio.Media.DISPLAY_NAME} = ?", arrayOf(dispName), null)?.use { c ->
+                    while (c.moveToNext()) {
+                        val id = c.getLong(0)
+                        resolver.delete(ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id), null, null)
+                    }
+                }
+            } else {
+                val pubFile = File(File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "AimpAI"), dispName)
+                if (pubFile.exists()) pubFile.delete()
+            }
+        } catch (_: Exception) { }
+    }
+
+    suspend fun unlikeAndRemoveTrack(baseUrl: String?, token: String, track: LocalTrack) = withContext(Dispatchers.IO) {
+        db.unpinAndDeleteCache(track.id)
+        removeTrackFromPublicMusic(track)
+        if (!baseUrl.isNullOrBlank()) sendFeedback(baseUrl, token, track.id, "unlike")
     }
 
     fun getCacheStatsMb(): Pair<Int, Int> {
@@ -197,15 +264,24 @@ class SyncManager(private val context: Context, private val db: LocalDatabase) {
         } catch (_: Exception) { null }
     }
 
-
-    suspend fun downloadAllLibrary(baseUrl: String, token: String, onProgress: (String) -> Unit) = withContext(Dispatchers.IO) {
-        val list = db.getAllTracks().filter { it.id < 1_000_000 && !it.isDownloaded }
-        if (list.isEmpty()) { onProgress("Вся коллекция уже скачана"); return@withContext }
+    suspend fun saveAllCollectionToCache(baseUrl: String, token: String, onProgress: (String) -> Unit) = withContext(Dispatchers.IO) {
+        val list = db.getAllTracks().filter { it.isPinned && !it.isDownloaded }
+        if (list.isEmpty()) { onProgress("Весь кэш коллекции на месте"); return@withContext }
         for ((idx, tr) in list.withIndex()) {
-            onProgress("Скачивание: ${idx + 1} / ${list.size}")
+            onProgress("В кэш: ${idx + 1} / ${list.size}")
             downloadTrackToCache(baseUrl, token, tr, pin = true, maxCacheMb = 999999)
         }
-        onProgress("Готово! Вся коллекция в офлайне")
+        onProgress("Готово! Сохранено в кэш")
     }
 
+    suspend fun downloadAllToPublicMusic(baseUrl: String?, token: String, onProgress: (String) -> Unit) = withContext(Dispatchers.IO) {
+        val list = db.getAllTracks().filter { it.isPinned }
+        if (list.isEmpty()) { onProgress("Коллекция пуста"); return@withContext }
+        var ok = 0
+        for ((idx, tr) in list.withIndex()) {
+            onProgress("Скачивание в Music: ${idx + 1} / ${list.size}")
+            if (exportTrackToPublicMusic(baseUrl, token, tr)) ok++
+        }
+        onProgress("Скачано в Music/AimpAI: $ok / ${list.size}")
+    }
 }
