@@ -138,3 +138,29 @@ def promote_temp_track_to_library(virtual_id: int, artist: str = "", title: str 
             conn.commit()
     conn.close()
     return True
+
+
+def is_recommender_running() -> bool:
+    global _rec_proc
+    if _rec_proc is not None and _rec_proc.poll() is None:
+        return True
+    try:
+        out = subprocess.check_output(["pgrep", "-f", "aimpai.recommender"], text=True)
+        return bool(out.strip())
+    except Exception:
+        return False
+
+
+def stop_recommender():
+    global _rec_proc
+    conn = get_connection()
+    conn.execute("UPDATE wave_state SET general_active = 0, track_active = 0 WHERE id = 1")
+    conn.commit()
+    conn.close()
+    if _rec_proc is not None and _rec_proc.poll() is None:
+        _rec_proc.terminate()
+        _rec_proc = None
+    try:
+        subprocess.run(["pkill", "-f", "aimpai.recommender"], check=False)
+    except Exception:
+        pass

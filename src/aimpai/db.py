@@ -67,6 +67,8 @@ def get_connection() -> sqlite3.Connection:
         cur.execute("ALTER TABLE main_library ADD COLUMN embedding BLOB")
     if "taste_weight" not in m_cols:
         cur.execute("ALTER TABLE main_library ADD COLUMN taste_weight REAL DEFAULT 1.0")
+    if "cover_url" not in m_cols:
+        cur.execute("ALTER TABLE main_library ADD COLUMN cover_url TEXT DEFAULT ''")
 
     cur.execute("PRAGMA table_info(temp_tracks)")
     cols = [row[1] for row in cur.fetchall()]

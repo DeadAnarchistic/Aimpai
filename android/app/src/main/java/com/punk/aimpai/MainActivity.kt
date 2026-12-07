@@ -55,7 +55,9 @@ fun AimpMobileApp() {
     var tracks by remember { mutableStateOf(db.getAllTracks()) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
-    var onlyDownloaded by remember { mutableStateOf(false) }
+    var listFilter by remember { mutableIntStateOf(0) }
+    var onlineResults by remember { mutableStateOf<List<OnlineSearchItem>>(emptyList()) }
+    var isSearchingOnline by remember { mutableStateOf(false) }
     var currentTrack by remember { mutableStateOf<LocalTrack?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
     var positionMs by remember { mutableLongStateOf(0L) }
@@ -81,6 +83,7 @@ fun AimpMobileApp() {
     var syncToken by remember { mutableStateOf(prefs.getString("sync_token", "aimpai_local_secret_2026") ?: "") }
     var maxCacheMb by remember { mutableIntStateOf(prefs.getInt("max_cache_mb", 1500)) }
     var activeUrl by remember { mutableStateOf<String?>(null) }
+    var isEngineRunning by remember { mutableStateOf(false) }
     var isSyncing by remember { mutableStateOf(false) }
     var syncStatus by remember { mutableStateOf("") }
     var controller by remember { mutableStateOf<MediaController?>(null) }
@@ -89,7 +92,7 @@ fun AimpMobileApp() {
 
     LaunchedEffect(localUrl, remoteUrl) {
         while (true) {
-            activeUrl = syncManager.resolveActiveUrl(localUrl, remoteUrl)
+            val res = syncManager.resolveActiveUrl(localUrl, remoteUrl); activeUrl = res?.first; isEngineRunning = res?.second ?: false
             delay(8000L)
         }
     }
@@ -286,19 +289,22 @@ fun AimpMobileApp() {
     ) { pad ->
         Box(Modifier.fillMaxSize().background(BgDark).padding(pad)) {
             when (selectedTab) {
-                0 -> TracksTab(tracks, searchQuery, { searchQuery = it }, onlyDownloaded, { onlyDownloaded = it }, currentTrack, isServerOnline,
+                0 -> TracksTab(tracks, searchQuery, { searchQuery = it }, listFilter, { listFilter = it }, onlineResults, isSearchingOnline,
+                    { activeUrl?.let { url -> scope.launch { isSearchingOnline = true; onlineResults = syncManager.searchOnline(url, syncToken, searchQuery); isSearchingOnline = false } } },
+                    { item, save -> activeUrl?.let { url -> scope.launch { isSearchingOnline = true; val tid = syncManager.addAndDownloadOnlineTrack(url, syncToken, item, save, maxCacheMb); tracks = db.getAllTracks(); isSearchingOnline = false; if (tid != null) { tracks.find { it.id == tid }?.let { waveMode = "NONE"; playTrack(it) }; if (save) listFilter = 0 } } } },
+                    currentTrack, isServerOnline,
                     { waveMode = "NONE"; playTrack(it) }, { startOfflineWave(it) }, { startAiWave("track", it) },
                     { tr -> scope.launch {
                         if (tr.isDownloaded) db.removeLocalFileOnly(tr.id)
                         else activeUrl?.let { syncManager.downloadTrackToCache(it, syncToken, tr, pin = true, maxCacheMb = maxCacheMb) }
                         tracks = db.getAllTracks()
                     } })
-                1 -> WaveTab(waveMode, waveLabel, isServerOnline, isLoadingAi, aiQueue, cacheMb, pinnedMb, maxCacheMb,
+                1 -> WaveTab(waveMode, waveLabel, isServerOnline, isEngineRunning, { en -> activeUrl?.let { u -> scope.launch { isEngineRunning = syncManager.setAiEngineState(u, syncToken, en) } } }, isLoadingAi, aiQueue, cacheMb, pinnedMb, maxCacheMb,
                     { mb -> maxCacheMb = mb; prefs.edit().putInt("max_cache_mb", mb).apply(); syncManager.enforceCacheLimit(mb); tracks = db.getAllTracks() },
                     { syncManager.enforceCacheLimit(0); tracks = db.getAllTracks() },
-                    { startAiWave("general") }, { startOfflineWave(null) }, { waveMode = "NONE"; waveLabel = "Волна выключена"; aiQueue = emptyList() })
+                    { startAiWave("general") }, { startOfflineWave(null) }, { waveMode = "NONE"; waveLabel = "Волна выключена"; aiQueue = emptyList(); activeUrl?.let { u -> scope.launch { isEngineRunning = syncManager.setAiEngineState(u, syncToken, false) } } })
                 2 -> PlayerTab(currentTrack, isPlaying, positionMs, durationMs, shuffleEnabled, repeatMode,
-                    if (waveMode == "NONE") null else waveLabel, isServerOnline, isLoadingAi, { controller?.seekTo(it) },
+                    if (waveMode == "NONE") null else waveLabel, isServerOnline, isLoadingAi, activeUrl, syncToken, { controller?.seekTo(it) },
                     { shuffleEnabled = !shuffleEnabled }, { repeatMode = (repeatMode + 1) % 3 },
                     { if (isPlaying) controller?.pause() else controller?.play() }, { playPrev() }, { playNext(false) },
                     { onLike() }, { onDislike() }, { currentTrack?.let { startOfflineWave(it) } }, { currentTrack?.let { startAiWave("track", it) } })
@@ -323,7 +329,7 @@ fun AimpMobileApp() {
                     prefs.edit().putString("server_url", localUrl).putString("remote_url", remoteUrl).putString("sync_token", syncToken).apply()
                     scope.launch {
                         isSyncing = true
-                        val url = syncManager.resolveActiveUrl(localUrl, remoteUrl)
+                        val res = syncManager.resolveActiveUrl(localUrl, remoteUrl); val url = res?.first; isEngineRunning = res?.second ?: false
                         activeUrl = url
                         syncStatus = if (url == null) "Сервер недоступен" else syncManager.syncCatalogWithPc(url, syncToken) { syncStatus = it }.getOrElse { "Ошибка: ${it.message}" }
                         tracks = db.getAllTracks(); isSyncing = false

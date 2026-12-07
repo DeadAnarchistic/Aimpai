@@ -21,6 +21,8 @@ data class LocalTrack(
         get() = localPath.isNotEmpty() && File(localPath).exists()
 }
 
+data class OnlineSearchItem(val artist: String, val title: String, val duration: String)
+
 data class DislikedTrack(
     val artist: String,
     val title: String,

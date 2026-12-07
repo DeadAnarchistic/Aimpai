@@ -119,7 +119,7 @@ def verify_via_ytmusic(artist: str, title: str) -> tuple[str, str, int | None] |
 
             joined_art = " ".join(yt_artists).lower()
             # Проверяем, что хотя бы ключевое слово имени артиста совпадает
-            art_tokens = [w for w in re.findall(r"\w+", target_art) if len(w) >= 3]
+            art_tokens = [w for w in re.findall(r"[a-zа-яё0-9]+", target_art) if len(w) >= 3]
             if art_tokens and not any(tok in joined_art for tok in art_tokens):
                 continue
 
@@ -140,8 +140,8 @@ def download_from_muzofond(artist: str, title: str, target_dir: Path, expected_d
     search_path = chr(47).join(["", "search", quote(q_text)])
     search_url = urlunparse(("https", "muzofond.fm", search_path, "", "", ""))
 
-    art_tokens = [w for w in re.findall(r"\w+", clean_artist.lower()) if len(w) >= 3]
-    tit_tokens = [w for w in re.findall(r"\w+", clean_title.lower()) if len(w) >= 3]
+    art_tokens = [w for w in re.findall(r"[a-zа-яё0-9]+", clean_artist.lower()) if len(w) >= 3]
+    tit_tokens = [w for w in re.findall(r"[a-zа-яё0-9]+", clean_title.lower()) if len(w) >= 3]
 
     try:
         resp = s.get(search_url, timeout=12)
@@ -204,8 +204,132 @@ def fetch_track(artist: str, title: str, target_dir: Path) -> str | None:
         return None
 
     real_artist, real_title, expected_dur = verified
-    path = download_from_muzofond(real_artist, real_title, target_dir, expected_dur=expected_dur)
+    path = download_from_muzofond(real_artist, real_title, target_dir, expected_dur=expected_dur) or download_from_hitmotop(real_artist, real_title, target_dir)
     if path:
-        print(f"   -> Скачано (YTM + Muzofond): {Path(path).name}", flush=True)
+        print(f"   -> Скачано (YTM + MP3): {Path(path).name}", flush=True)
         return path
+    return None
+
+
+def search_tracks_online(query: str, limit: int = 10) -> list[dict]:
+    """Ищет треки через YouTube Music и возвращает список {artist, title, duration}."""
+    if _ytm is None or not query.strip():
+        return []
+    try:
+        res = _ytm.search(query.strip(), filter="songs", limit=limit)
+        out = []
+        seen = set()
+        for item in res:
+            title = item.get("title", "").strip()
+            artists = [a.get("name", "").strip() for a in item.get("artists", []) if a.get("name")]
+            if not title or not artists:
+                continue
+            art = artists[0]
+            key = (art.lower(), title.lower())
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append({
+                "artist": art,
+                "title": title,
+                "duration": item.get("duration", "")
+            })
+        return out
+    except Exception as e:
+        print(f"   -> [Search] Ошибка поиска: {e}", flush=True)
+        return []
+
+
+def fetch_cover_url(artist: str, title: str) -> str:
+    """Возвращает прямую ссылку на квадратную обложку ~300x300 без скачивания на HDD."""
+    q = f"{clean_query(artist)} {clean_query(title)}".strip()
+    if not q:
+        return ""
+    if _ytm is not None:
+        try:
+            res = _ytm.search(q, filter="songs", limit=1)
+            if res and res[0].get("thumbnails"):
+                thumb = res[0]["thumbnails"][-1].get("url", "")
+                if thumb:
+                    return re.sub(r"=w\d+-h\d+", "=w300-h300", thumb)
+        except Exception:
+            pass
+    try:
+        r = requests.get("https://apple.com", params={"term": q, "media": "music", "limit": 1}, timeout=5)
+        if r.status_code == 200:
+            items = r.json().get("results", [])
+            if items and items[0].get("artworkUrl100"):
+                return items[0]["artworkUrl100"].replace("100x100bb", "300x300bb")
+    except Exception:
+        pass
+    return ""
+
+
+def fetch_track_direct(artist: str, title: str, target_dir: Path) -> str | None:
+    """Скачивает трек напрямую по результатам поиска без повторной YTM-верификации."""
+    target_dir.mkdir(parents=True, exist_ok=True)
+    path = download_from_muzofond(artist, title, target_dir) or download_from_hitmotop(artist, title, target_dir) or download_via_ytdlp(artist, title, target_dir)
+    if path:
+        print(f"   -> Скачано (Search): {Path(path).name}", flush=True)
+    return path
+
+
+def download_via_ytdlp(artist: str, title: str, target_dir: Path) -> str | None:
+    """Резервное скачивание аудио напрямую из YouTube Music через yt-dlp."""
+    try:
+        import subprocess
+        target_dir.mkdir(parents=True, exist_ok=True)
+        safe_name = sanitize_filename(f"{artist} - {title}")[:140]
+        out_tpl = str(target_dir / f"{safe_name}.%(ext)s")
+        final_mp3 = target_dir / f"{safe_name}.mp3"
+        query = f"ytsearch1:{clean_query(artist)} {clean_query(title)}"
+        cmd = [
+            "yt-dlp", "-x", "--audio-format", "mp3", "--audio-quality", "192K",
+            "--no-playlist", "--quiet", "--no-warnings", "-o", out_tpl, query
+        ]
+        subprocess.run(cmd, timeout=8, check=False)
+        if final_mp3.exists() and final_mp3.stat().st_size > 200_000:
+            return str(final_mp3)
+    except Exception as e:
+        print(f"   -> [yt-dlp] Ошибка: {e}", flush=True)
+    return None
+
+
+def download_from_hitmotop(artist: str, title: str, target_dir: Path) -> str | None:
+    """Резервный поиск и скачивание MP3 с https://hitmotop.com (работает в РФ без VPN)."""
+    try:
+        s = requests.Session()
+        s.headers.update(HEADERS)
+        q_text = f"{clean_query(artist)} {clean_query(title)}".strip()
+        url = urlunparse(("https", "rus." + "hitmotop.com", chr(47) + "search", "", "q=" + quote(q_text), ""))
+        resp = s.get(url, timeout=10)
+        if resp.status_code != 200:
+            return None
+        soup = BeautifulSoup(resp.text, "html.parser")
+        art_tokens = [w for w in re.findall(r"[a-zа-яё0-9]+", clean_query(artist).lower()) if len(w) >= 3]
+        tit_tokens = [w for w in re.findall(r"[a-zа-яё0-9]+", clean_query(title).lower()) if len(w) >= 3]
+
+        for item in soup.select(".tracks__item"):
+            link = item.select_one("a.track__download-btn[href]")
+            if not link:
+                continue
+            row_low = item.get_text(" ", strip=True).lower()
+            if _has_bad_tag(row_low, q_text):
+                continue
+            if art_tokens and not any(tok in row_low for tok in art_tokens):
+                continue
+            if tit_tokens and not any(tok in row_low for tok in tit_tokens):
+                continue
+            dl_url = link["href"]
+            if dl_url.startswith("/"):
+                dl_url = "https://rus." + "hitmotop.com" + dl_url
+            audio = s.get(dl_url, timeout=20)
+            if audio.status_code == 200 and _is_valid_mp3_bytes(audio.content):
+                safe_name = sanitize_filename(f"{artist} - {title}")[:140]
+                out_path = target_dir / f"{safe_name}.mp3"
+                out_path.write_bytes(audio.content)
+                out_path.chmod(0o600)
+                return str(out_path)
+    except Exception as e:
+        print(f"   -> [Hitmotop] Ошибка: {e}", flush=True)
     return None

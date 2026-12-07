@@ -3,14 +3,18 @@ import os
 import sys
 import shutil
 from pathlib import Path
-from PySide6.QtCore import Qt, QTimer, QUrl, QProcess, Slot
+import threading
+from PySide6.QtCore import Qt, QTimer, QUrl, QProcess, Slot, Signal
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
     QLabel, QSlider, QListWidget, QListWidgetItem, QTabWidget, QSplitter,
     QMessageBox, QLineEdit
 )
-from aimpai.db import get_connection, HDD_MUSIC_DIR
+from aimpai.db import get_connection, HDD_MUSIC_DIR, TEMP_CACHE_DIR
+import requests
+from aimpai.fetcher import fetch_track_direct, search_tracks_online, fetch_track, fetch_cover_url
 from aimpai.mpris import MprisServer
 
 RETRO_QSS = """
@@ -61,6 +65,9 @@ class ClickSlider(QSlider):
 
 
 class AimpAiPlayer(QWidget):
+    net_search_done = Signal(list)
+    net_download_done = Signal(dict)
+    cover_loaded = Signal(bytes)
     def __init__(self):
         super().__init__()
         self.setWindowTitle("AIMP-AI // Punk Edition")
@@ -85,6 +92,9 @@ class AimpAiPlayer(QWidget):
         self.waiting_for_stream = False
         self.pending_seek_ms = 0
 
+        self.net_search_done.connect(self._on_net_search_results)
+        self.net_download_done.connect(self._on_net_track_downloaded)
+        self.cover_loaded.connect(self._on_cover_bytes)
         self.init_ui()
         c_rst = get_connection()
         c_rst.execute("UPDATE wave_state SET general_active = 0, track_active = 0 WHERE id = 1")
@@ -107,9 +117,17 @@ class AimpAiPlayer(QWidget):
         layout = QVBoxLayout(self)
         layout.setSpacing(6)
 
+        top_disp = QHBoxLayout()
+        self.cover_label = QLabel("🎵")
+        self.cover_label.setFixedSize(64, 64)
+        self.cover_label.setAlignment(Qt.AlignCenter)
+        self.cover_label.setStyleSheet("background-color: #0f1115; border: 1px solid #2d313d; border-radius: 8px; font-size: 24px;")
         self.display_label = QLabel("00:00 / 00:00  |  Готов к работе")
         self.display_label.setObjectName("display")
-        layout.addWidget(self.display_label)
+        top_disp.addWidget(self.cover_label)
+        top_disp.addWidget(self.display_label, 1)
+        layout.addLayout(top_disp)
+        self._last_cover_key = ""
 
         self.seek_slider = ClickSlider(Qt.Horizontal)
         self.seek_slider.setRange(0, 1000)
@@ -229,6 +247,34 @@ class AimpAiPlayer(QWidget):
         self.artist_splitter.setStretchFactor(0, 2)
         self.artist_splitter.setStretchFactor(1, 3)
         self.tabs.addTab(self.artist_splitter, "🎤 По исполнителям")
+
+
+        net_tab = QWidget()
+        net_lay = QVBoxLayout(net_tab)
+        net_top = QHBoxLayout()
+        self.net_query_input = QLineEdit()
+        self.net_query_input.setPlaceholderText("Исполнитель или название песни в сети...")
+        self.net_query_input.returnPressed.connect(self.start_net_search)
+        self.btn_net_search = QPushButton("🔍 Найти")
+        self.btn_net_search.clicked.connect(self.start_net_search)
+        net_top.addWidget(self.net_query_input)
+        net_top.addWidget(self.btn_net_search)
+        net_lay.addLayout(net_top)
+
+        self.net_search_list = QListWidget()
+        self.net_search_list.itemDoubleClicked.connect(self.download_net_item)
+        net_lay.addWidget(self.net_search_list)
+
+        net_btns = QHBoxLayout()
+        self.btn_net_preview = QPushButton("▶ Послушать (превью)")
+        self.btn_net_preview.clicked.connect(lambda: self.download_net_item(self.net_search_list.currentItem(), save_to_main=False))
+        self.btn_net_add = QPushButton("⬇ В коллекцию")
+        self.btn_net_add.setObjectName("waveBtn")
+        self.btn_net_add.clicked.connect(lambda: self.download_net_item(self.net_search_list.currentItem(), save_to_main=True))
+        net_btns.addWidget(self.btn_net_preview)
+        net_btns.addWidget(self.btn_net_add)
+        net_lay.addLayout(net_btns)
+        self.tabs.addTab(net_tab, "🌐 Поиск в сети")
 
         layout.addWidget(self.tabs)
 
@@ -872,7 +918,12 @@ class AimpAiPlayer(QWidget):
         if dur > 0 and not self.is_seeking:
             self.seek_slider.setValue(int((self.player.position() / self.player.duration()) * 1000))
         title = f"{self.current_track['artist']} - {self.current_track['title']}"
-        self.display_label.setText(f"{pos // 60:02d}:{pos % 60:02d} / {dur // 60:02d}:{dur % 60:02d} | {title[:36]}")
+        self.display_label.setText(f"{pos // 60:02d}:{pos % 60:02d} / {dur // 60:02d}:{dur % 60:02d} | {title[:32]}")
+        if self._last_cover_key != title:
+            self._last_cover_key = title
+            self.cover_label.setPixmap(QPixmap())
+            self.cover_label.setText("🎵")
+            self._fetch_cover_async(self.current_track["artist"], self.current_track["title"])
 
     def promote_temp_to_main(self):
         if not self.current_track or self.current_track.get("source") != "temp":
@@ -940,6 +991,102 @@ class AimpAiPlayer(QWidget):
             self.ai_process.terminate()
             self.ai_process.waitForFinished(2000)
         event.accept()
+
+
+    def start_net_search(self):
+        q = self.net_query_input.text().strip()
+        if not q:
+            return
+        self.btn_net_search.setEnabled(False)
+        self.net_search_list.clear()
+        self.net_search_list.addItem("Поиск в YouTube Music...")
+        threading.Thread(target=lambda: self.net_search_done.emit(search_tracks_online(q, 15)), daemon=True).start()
+
+    @Slot(list)
+    def _on_net_search_results(self, results: list):
+        self.btn_net_search.setEnabled(True)
+        self.net_search_list.clear()
+        if not results:
+            self.net_search_list.addItem("Ничего не найдено")
+            return
+        for r in results:
+            dur = f" [{r['duration']}]" if r.get("duration") else ""
+            item = QListWidgetItem(f"{r['artist']} — {r['title']}{dur}")
+            item.setData(Qt.UserRole, r)
+            self.net_search_list.addItem(item)
+
+    def download_net_item(self, item, save_to_main: bool = False):
+        if not item:
+            return
+        data = item.data(Qt.UserRole)
+        if not isinstance(data, dict):
+            return
+        self.btn_net_preview.setEnabled(False)
+        self.btn_net_add.setEnabled(False)
+        mode_lbl = "Скачивание в коллекцию" if save_to_main else "Загрузка превью"
+        self.ai_status_label.setText(f"{mode_lbl}: {data['artist']} — {data['title']}...")
+
+        def _worker():
+            target_dir = HDD_MUSIC_DIR if save_to_main else TEMP_CACHE_DIR
+            fpath = fetch_track_direct(data["artist"], data["title"], target_dir)
+            if fpath:
+                if save_to_main:
+                    conn = get_connection()
+                    conn.execute(
+                        "INSERT OR REPLACE INTO main_library (artist, title, file_path, status, taste_weight) VALUES (?, ?, ?, 'downloaded', 2.0)",
+                        (data["artist"], data["title"], fpath)
+                    )
+                    conn.commit()
+                    conn.close()
+                self.net_download_done.emit({"artist": data["artist"], "title": data["title"], "path": fpath, "saved": save_to_main})
+            else:
+                self.net_download_done.emit({})
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    @Slot(dict)
+    def _on_net_track_downloaded(self, info: dict):
+        self.btn_net_preview.setEnabled(True)
+        self.btn_net_add.setEnabled(True)
+        if not info:
+            self.ai_status_label.setText("Не удалось загрузить трек")
+            return
+        is_saved = info.get("saved", False)
+        self.ai_status_label.setText(("В коллекции: " if is_saved else "Превью (нажмите 🔥 чтобы сохранить): ") + f"{info['artist']} — {info['title']}")
+        if is_saved:
+            self.load_playlists()
+        self.current_track = {"artist": info["artist"], "title": info["title"], "path": info["path"], "source": "main" if is_saved else "temp"}
+        self.btn_save.setEnabled(not is_saved)
+        self.player.setSource(QUrl.fromLocalFile(info["path"]))
+        self.player.play()
+
+
+    def _fetch_cover_async(self, artist: str, title: str):
+        def _run():
+            conn = get_connection()
+            row = conn.execute("SELECT cover_url FROM main_library WHERE LOWER(artist)=LOWER(?) AND LOWER(title)=LOWER(?)", (artist, title)).fetchone()
+            url = row[0] if (row and row[0]) else ""
+            if not url:
+                url = fetch_cover_url(artist, title)
+                if url:
+                    conn.execute("UPDATE main_library SET cover_url = ? WHERE LOWER(artist)=LOWER(?) AND LOWER(title)=LOWER(?)", (url, artist, title))
+                    conn.commit()
+            conn.close()
+            if url:
+                try:
+                    r = requests.get(url, timeout=6)
+                    if r.status_code == 200:
+                        self.cover_loaded.emit(r.content)
+                except Exception:
+                    pass
+        threading.Thread(target=_run, daemon=True).start()
+
+    @Slot(bytes)
+    def _on_cover_bytes(self, data: bytes):
+        px = QPixmap()
+        if px.loadFromData(data):
+            self.cover_label.setText("")
+            self.cover_label.setPixmap(px.scaled(62, 62, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation))
 
 
 def main():

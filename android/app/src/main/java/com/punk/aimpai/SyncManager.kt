@@ -19,17 +19,33 @@ class SyncManager(private val context: Context, private val db: LocalDatabase) {
     private val pingClient = OkHttpClient.Builder().connectTimeout(2, TimeUnit.SECONDS).readTimeout(2, TimeUnit.SECONDS).build()
     private val musicDir: File by lazy { File(context.filesDir, "music_library").apply { mkdirs() } }
 
-    suspend fun resolveActiveUrl(localUrl: String, remoteUrl: String): String? = withContext(Dispatchers.IO) {
+    suspend fun resolveActiveUrl(localUrl: String, remoteUrl: String): Pair<String, Boolean>? = withContext(Dispatchers.IO) {
         for (raw in listOf(localUrl, remoteUrl)) {
             val u = raw.trim().trimEnd('/')
             if (u.isBlank()) continue
             try {
-                pingClient.newCall(Request.Builder().url("$u/api/ping").build()).execute().use {
-                    if (it.isSuccessful) return@withContext u
+                pingClient.newCall(Request.Builder().url("$u/api/ping").build()).execute().use { r ->
+                    if (r.isSuccessful) {
+                        val eng = JSONObject(r.body?.string() ?: "{}").optBoolean("engine_running", false)
+                        return@withContext (u to eng)
+                    }
                 }
             } catch (_: Exception) { }
         }
         null
+    }
+
+    suspend fun setAiEngineState(baseUrl: String, token: String, enable: Boolean): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val u = baseUrl.trim().trimEnd('/')
+            val ep = if (enable) "start" else "stop"
+            val req = Request.Builder().url("$u/api/engine/$ep").addHeader("X-Sync-Token", token.trim())
+                .post("{}".toRequestBody("application/json".toMediaType())).build()
+            pingClient.newCall(req).execute().use { r ->
+                if (!r.isSuccessful) return@withContext false
+                JSONObject(r.body?.string() ?: "{}").optBoolean("engine_running", enable)
+            }
+        } catch (_: Exception) { false }
     }
 
     suspend fun syncCatalogWithPc(baseUrl: String, token: String, onProgress: (String) -> Unit): Result<String> = withContext(Dispatchers.IO) {
@@ -146,4 +162,39 @@ class SyncManager(private val context: Context, private val db: LocalDatabase) {
             }
         } catch (e: Exception) { Result.failure(e) }
     }
+
+    suspend fun searchOnline(baseUrl: String, token: String, query: String): List<OnlineSearchItem> = withContext(Dispatchers.IO) {
+        try {
+            val cleanUrl = baseUrl.trim().trimEnd('/')
+            val enc = java.net.URLEncoder.encode(query.trim(), "UTF-8")
+            val req = Request.Builder().url("$cleanUrl/api/search?q=$enc").addHeader("X-Sync-Token", token.trim()).build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext emptyList()
+                val arr = JSONObject(resp.body?.string() ?: "{}").optJSONArray("results") ?: JSONArray()
+                List(arr.length()) { i ->
+                    val o = arr.getJSONObject(i)
+                    OnlineSearchItem(o.optString("artist"), o.optString("title"), o.optString("duration"))
+                }
+            }
+        } catch (_: Exception) { emptyList() }
+    }
+
+    suspend fun addAndDownloadOnlineTrack(baseUrl: String, token: String, item: OnlineSearchItem, saveToMain: Boolean, maxCacheMb: Int): Int? = withContext(Dispatchers.IO) {
+        try {
+            val cleanUrl = baseUrl.trim().trimEnd('/')
+            val payload = JSONObject().put("artist", item.artist).put("title", item.title).put("save_to_main", saveToMain).toString()
+            val req = Request.Builder().url("$cleanUrl/api/search/add").addHeader("X-Sync-Token", token.trim())
+                .post(payload.toRequestBody("application/json".toMediaType())).build()
+            val trackId = client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext null
+                JSONObject(resp.body?.string() ?: "{}").optInt("track_id", -1)
+            }
+            if (trackId <= 0) return@withContext null
+            syncCatalogWithPc(cleanUrl, token) { }
+            val localTr = db.getAllTracks().find { it.id == trackId } ?: return@withContext null
+            downloadTrackToCache(cleanUrl, token, localTr, pin = saveToMain, maxCacheMb = maxCacheMb)
+            trackId
+        } catch (_: Exception) { null }
+    }
+
 }

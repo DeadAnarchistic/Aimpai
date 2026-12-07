@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from aimpai.db import HDD_MUSIC_DIR, TEMP_CACHE_DIR, get_connection
-from aimpai.ai_wave_bridge import TEMP_ID_OFFSET, trigger_pc_wave, collect_fresh_temp_tracks, promote_temp_track_to_library
+from aimpai.ai_wave_bridge import TEMP_ID_OFFSET, trigger_pc_wave, collect_fresh_temp_tracks, promote_temp_track_to_library, ensure_recommender_running, stop_recommender, is_recommender_running
 
 app = FastAPI(title="AimpAI Sync Server", version="1.0.0")
 
@@ -34,12 +34,14 @@ class TrackSyncItem(BaseModel):
     taste_weight: float
     play_count: int
     embedding_b64: Optional[str] = None
+    cover_url: str = ""
 
 
 class DislikedSyncItem(BaseModel):
     artist: str
     title: str
     embedding_b64: Optional[str] = None
+    cover_url: str = ""
 
 
 class SyncManifestResponse(BaseModel):
@@ -74,7 +76,7 @@ def get_sync_manifest():
     cur = conn.cursor()
 
     cur.execute("""
-        SELECT id, artist, title, file_path, taste_weight, play_count, embedding
+        SELECT id, artist, title, file_path, taste_weight, play_count, embedding, COALESCE(cover_url, '')
         FROM main_library
         WHERE status = 'downloaded' AND file_path IS NOT NULL
         ORDER BY id ASC
@@ -82,7 +84,7 @@ def get_sync_manifest():
     rows = cur.fetchall()
 
     tracks: list[TrackSyncItem] = []
-    for tid, artist, title, fpath_str, weight, pcount, emb_blob in rows:
+    for tid, artist, title, fpath_str, weight, pcount, emb_blob, cov_url in rows:
         p = Path(fpath_str)
         if not _is_safe_audio_path(p):
             continue
@@ -96,7 +98,7 @@ def get_sync_manifest():
                 file_size=p.stat().st_size,
                 taste_weight=float(weight if weight is not None else 1.0),
                 play_count=int(pcount or 0),
-                embedding_b64=_encode_blob(emb_blob),
+                embedding_b64=_encode_blob(emb_blob), cover_url=cov_url or "",
             )
         )
 
@@ -257,6 +259,76 @@ def build_ai_wave(req: WaveRequest):
         res.append(ch["id"])
         recent_art.append(ch["artist"].lower())
     return WaveResponse(mode=req.mode, label=label, track_ids=res)
+
+
+from aimpai.fetcher import fetch_track_direct, search_tracks_online, fetch_track
+
+class AddTrackRequest(BaseModel):
+    artist: str
+    title: str
+    save_to_main: bool = False
+
+@app.get("/api/search", dependencies=[Depends(verify_token)])
+def api_search_tracks(q: str = ""):
+    return {"results": search_tracks_online(q, limit=12)}
+
+@app.post("/api/search/add", dependencies=[Depends(verify_token)])
+def api_add_track(req: AddTrackRequest):
+    conn = get_connection()
+    cur = conn.cursor()
+    row = cur.execute("SELECT id, file_path FROM main_library WHERE LOWER(artist)=LOWER(?) AND LOWER(title)=LOWER(?)", (req.artist, req.title)).fetchone()
+    if row and row[1] and Path(row[1]).exists():
+        conn.close()
+        return {"status": "exists", "track_id": row[0]}
+
+    target_dir = HDD_MUSIC_DIR if req.save_to_main else TEMP_CACHE_DIR
+    fpath = fetch_track_direct(req.artist, req.title, target_dir)
+    if not fpath:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Не удалось скачать трек")
+
+    if req.save_to_main:
+        cur.execute(
+            "INSERT OR REPLACE INTO main_library (artist, title, file_path, status, taste_weight) VALUES (?, ?, ?, 'downloaded', 1.5)",
+            (req.artist, req.title, fpath)
+        )
+        track_id = cur.lastrowid
+    else:
+        cur.execute(
+            "INSERT INTO temp_tracks (artist, title, file_path, similarity_score, wave_type) VALUES (?, ?, ?, 1.0, 'served')",
+            (req.artist, req.title, fpath)
+        )
+        track_id = TEMP_ID_OFFSET + cur.lastrowid
+    conn.commit()
+    conn.close()
+    return {"status": "ok", "track_id": track_id}
+
+
+from aimpai.fetcher import fetch_track_direct, fetch_cover_url
+
+@app.get("/api/cover", dependencies=[Depends(verify_token)])
+def api_get_cover(artist: str = "", title: str = ""):
+    conn = get_connection()
+    row = conn.execute("SELECT cover_url FROM main_library WHERE LOWER(artist)=LOWER(?) AND LOWER(title)=LOWER(?)", (artist, title)).fetchone()
+    url = row[0] if (row and row[0]) else ""
+    if not url:
+        url = fetch_cover_url(artist, title)
+        if url:
+            conn.execute("UPDATE main_library SET cover_url = ? WHERE LOWER(artist)=LOWER(?) AND LOWER(title)=LOWER(?)", (url, artist, title))
+            conn.commit()
+    conn.close()
+    return {"cover_url": url}
+
+
+@app.post("/api/engine/start", dependencies=[Depends(verify_token)])
+def api_engine_start():
+    ensure_recommender_running()
+    return {"status": "started", "engine_running": True}
+
+@app.post("/api/engine/stop", dependencies=[Depends(verify_token)])
+def api_engine_stop():
+    stop_recommender()
+    return {"status": "stopped", "engine_running": False}
 
 if __name__ == "__main__":
     # Слушаем 0.0.0.0, чтобы сервер был доступен по локальному Wi-Fi и через Tailscale
