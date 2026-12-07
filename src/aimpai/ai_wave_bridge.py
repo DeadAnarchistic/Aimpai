@@ -170,8 +170,15 @@ def collect_fresh_temp_tracks(wave_type: str, exclude_virtual_ids: set[int], lim
     cur = conn.cursor()
     target_vec = _get_target_vector(conn)
 
-    # 1. Кандидаты из личной коллекции (~60%)
+    # 1. Кандидаты из личной коллекции (~60%) с языковым фильтром по стартовому треку
+    import re as _re
+    s_row = cur.execute("SELECT track_active, seed_artist, seed_title FROM wave_state WHERE id = 1").fetchone()
+    seed_cyr = bool(_re.search(r"[а-яА-ЯёЁ]", f"{s_row[1]} {s_row[2]}")) if (s_row and s_row[0] and (s_row[1] or s_row[2])) else None
     lib_rows = cur.execute("SELECT id, artist, title, file_path, embedding, COALESCE(taste_weight, 1.0) FROM main_library WHERE status = 'downloaded'").fetchall()
+    if seed_cyr is not None:
+        filtered_lib = [r for r in lib_rows if bool(_re.search(r"[а-яА-ЯёЁ]", f"{r[1]} {r[2]}")) == seed_cyr]
+        if len(filtered_lib) >= 8:
+            lib_rows = filtered_lib
     scored_lib = []
     for tid, art, tit, fpath, blob, w in lib_rows:
         if tid in exclude_virtual_ids:

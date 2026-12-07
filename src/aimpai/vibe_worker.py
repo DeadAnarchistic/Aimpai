@@ -104,7 +104,7 @@ def _pack_disc_item(row) -> dict | None:
 
 
 def rebuild_daily_playlists():
-    harvest_temp_to_discovery()
+    harvest_temp_to_discovery(max_pool_size=250)
     cluster_library_vibes(3)
     conn = get_connection()
     cur = conn.cursor()
@@ -117,7 +117,7 @@ def rebuild_daily_playlists():
         out, used_artists = [], set()
         li, di = 0, 0
         while len(out) < limit and (li < len(lib_items) or di < len(disc_items)):
-            pick_disc = (len(out) % 3 == 2) and di < len(disc_items)
+            pick_disc = (len(out) % 2 == 1) and di < len(disc_items)
             cand = disc_items[di] if pick_disc else (lib_items[li] if li < len(lib_items) else disc_items[di])
             if pick_disc or li >= len(lib_items):
                 di += 1
@@ -136,13 +136,13 @@ def rebuild_daily_playlists():
         "SELECT id, artist, title, file_path, similarity_score FROM discovery_pool ORDER BY used_count ASC, similarity_score DESC LIMIT 25"
     ).fetchall()
 
-    v0_names = [("Ночной эфир", "Меланхолия, атмосфера и глубокие частоты"), ("Тлеющий неон", "Поздний час и приглушённый свет"), ("Ржавый горизонт", "Спокойная волна на краю диапазона")]
-    v1_names = [("Перегруз и драйв", "Энергия, ритм и плотный звук"), ("Искры в проводах", "Высокое напряжение и резкий темп"), ("Пульс сектора", "Гаражный напор и тяжёлые риффы")]
-    v2_names = [("Пепельная частота", "Особый срез твоей фонотеки"), ("Сигнал из бункера", "Редкие грани твоей коллекции"), ("Эхо станции", "Неочевидные связи между треками")]
+    v0_names = [('Ночной эфир', 'Поздний час, тишина и меланхолия'), ('После полуночи', 'Спокойные частоты для ночной дороги'), ('Низкие частоты', 'Спокойный, вязкий звук для усталой головы')]
+    v1_names = [('Гараж и перегруз', 'Плотный звук, ритм и резкий темп'), ('Белый шум', 'Быстрый темп, грязь и гитарный напор'), ('Без тормозов', 'Резкая подача и высокий ритм')]
+    v2_names = [('Вне эфира', 'Редкие треки и неочевидные связки'), ('Скрытая дорожка', 'То, что редко попадает в основной поток'), ('Другая сторона', 'Неожиданный срез твоей медиатеки и находок')]
+
     t0, s0 = random.choice(v0_names)
     t1, s1 = random.choice(v1_names)
     t2, s2 = random.choice(v2_names)
-
     specs = [
         ("daily", "Плейлист дня", "Собрано на основе твоих фаворитов и свежих находок", daily_lib, daily_disc),
         ("vibe_0", t0, s0,

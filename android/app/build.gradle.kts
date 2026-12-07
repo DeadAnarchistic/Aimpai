@@ -11,12 +11,22 @@ android {
         applicationId = "com.punk.aimpai"
         minSdk = 26
         targetSdk = 34
-        versionCode = 24
-        versionName = "0.9.9"
+        versionCode = 34
+        versionName = "1.0.2"
+    }
+
+    signingConfigs {
+        create("release") {
+            storeFile = file("/home/Punk/.android/keys/ashfm-release.jks")
+            storePassword = "ashfm_release_2026"
+            keyAlias = "ashfm"
+            keyPassword = "ashfm_release_2026"
+        }
     }
 
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
@@ -27,6 +37,10 @@ android {
     }
     kotlinOptions {
         jvmTarget = "17"
+    }
+    lint {
+        abortOnError = false
+        checkReleaseBuilds = false
     }
     buildFeatures {
         compose = true

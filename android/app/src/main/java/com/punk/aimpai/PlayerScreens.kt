@@ -39,7 +39,8 @@ fun TracksTab(
     onSaveAllToCache: () -> Unit, onDownloadAllToMusic: () -> Unit,
     onPlayTrack: (LocalTrack) -> Unit, onOfflineWave: (LocalTrack) -> Unit,
     onAiWave: (LocalTrack) -> Unit, onUnlikeTrack: (LocalTrack) -> Unit,
-    onExportTrackToMusic: (LocalTrack) -> Unit
+    onExportTrackToMusic: (LocalTrack) -> Unit,
+    onCacheTrack: (LocalTrack) -> Unit = {}
 ) {
     val collection = remember(tracks) {
         tracks.filter { it.isPinned }.distinctBy { "${it.artist.trim().lowercase()}|${it.title.trim().lowercase()}" }
@@ -125,6 +126,7 @@ fun TracksTab(
                             IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "Menu", tint = TextSecondary) }
                             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                 DropdownMenuItem(leadingIcon = { Icon(Icons.Default.GraphicEq, null, tint = AccentYellow, modifier = Modifier.size(18.dp)) }, text = { Text("Волна от трека") }, enabled = tr.isDownloaded, onClick = { menuOpen = false; onOfflineWave(tr) })
+                                DropdownMenuItem(leadingIcon = { Icon(Icons.Default.CloudDownload, null, tint = AccentYellow, modifier = Modifier.size(18.dp)) }, text = { Text("Сохранить в кэш") }, enabled = !tr.isDownloaded && isServerOnline, onClick = { menuOpen = false; onCacheTrack(tr) })
                                 DropdownMenuItem(leadingIcon = { Icon(Icons.Default.Download, null, tint = StaticCyan, modifier = Modifier.size(18.dp)) }, text = { Text("Скачать в Music") }, enabled = tr.isDownloaded || isServerOnline, onClick = { menuOpen = false; onExportTrackToMusic(tr) })
                                 DropdownMenuItem(leadingIcon = { Icon(Icons.Default.HeartBroken, null, tint = DangerRust, modifier = Modifier.size(18.dp)) }, text = { Text("Убрать из коллекции") }, onClick = { menuOpen = false; onUnlikeTrack(tr) })
                             }
@@ -254,8 +256,8 @@ fun PlayerSheetContent(
             FilledTonalIconButton(onClick = onDislike, enabled = currentTrack != null && !isInCollection) {
                 Icon(Icons.Default.Block, "Dislike", tint = if (isInCollection) OfflineGray.copy(alpha = 0.35f) else TextSecondary)
             }
-            FilledTonalIconButton(onClick = onOfflineWaveByTrack, enabled = currentTrack != null && currentTrack.isDownloaded) { Icon(Icons.Default.Sensors, "Offline Wave", tint = AccentYellow) }
-            FilledTonalIconButton(onClick = onAiWaveByTrack, enabled = currentTrack != null && isServerOnline) { Icon(Icons.Default.AutoAwesome, "AI Wave", tint = if (isServerOnline) OnlineGreen else OfflineGray) }
+            FilledTonalIconButton(onClick = onOfflineWaveByTrack, enabled = currentTrack != null && currentTrack.isDownloaded) { Icon(Icons.Default.GraphicEq, "Offline Wave", tint = AccentYellow) }
+            FilledTonalIconButton(onClick = onAiWaveByTrack, enabled = currentTrack != null && isServerOnline) { Icon(Icons.Default.Sensors, "AI Wave", tint = if (isServerOnline) OnlineGreen else OfflineGray) }
             FilledTonalIconButton(onClick = onLike, enabled = currentTrack != null) {
                 Icon(if (isInCollection) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Like", tint = if (isInCollection) AccentYellow else TextPrimary)
             }

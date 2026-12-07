@@ -58,6 +58,7 @@ fun ArtistsTab(
 
 @Composable
 fun SettingsTab(
+    isEngineRunning: Boolean, isEngineBusy: Boolean, onToggleEngine: (Boolean) -> Unit,
     localUrl: String, onLocalUrlChange: (String) -> Unit,
     remoteUrl: String, onRemoteUrlChange: (String) -> Unit,
     syncToken: String, onSyncTokenChange: (String) -> Unit,
@@ -69,6 +70,15 @@ fun SettingsTab(
 ) {
     val ctx = LocalContext.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Surface(shape = RoundedCornerShape(12.dp), color = CardDark, modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("ИИ-движок ПК (CLAP)", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 14.sp)
+                    Text(if (!isServerOnline) "ПК не в сети" else if (isEngineRunning) "Загружен в память ПК" else "Выгружен из памяти", fontSize = 11.sp, color = if (isEngineRunning) OnlineGreen else TextSecondary)
+                }
+                Switch(checked = isEngineRunning, enabled = isServerOnline && !isEngineBusy, onCheckedChange = onToggleEngine)
+            }
+        }
         Surface(shape = RoundedCornerShape(12.dp), color = CardDark, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {

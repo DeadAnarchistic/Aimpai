@@ -73,6 +73,7 @@ fun AimpMobileApp() {
     var waveMode by remember { mutableStateOf("NONE") }
     var waveLabel by remember { mutableStateOf("Волна выключена") }
     var waveTargetVec by remember { mutableStateOf<FloatArray?>(null) }
+    var waveSeedCyrillic by remember { mutableStateOf<Boolean?>(null) }
     var aiQueue by remember { mutableStateOf<List<LocalTrack>>(emptyList()) }
     var waveHistory by remember { mutableStateOf<List<LocalTrack>>(emptyList()) }
     var waveRecentIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
@@ -199,8 +200,9 @@ fun AimpMobileApp() {
         waveMode = if (cand != null) "OFFLINE_TRACK" else "OFFLINE_GENERAL"
         waveLabel = if (cand != null) "Офлайн волна: ${cand.artist} - ${cand.title}" else "Офлайн волна по вкусу"
         waveTargetVec = start.embedding?.let { WaveEngine.normalize(it) }
+        waveSeedCyrillic = if (cand != null) WaveEngine.hasCyrillic("${cand.artist} ${cand.title}") else null
         aiQueue = emptyList(); waveHistory = emptyList(); waveRecentIds = setOf(start.id)
-        playTrack(start)
+        if (currentTrack?.id != start.id) playTrack(start)
     }
 
     fun startAiWave(mode: String, seed: LocalTrack? = null) {
@@ -272,7 +274,7 @@ fun AimpMobileApp() {
         }
         if (waveMode.startsWith("OFFLINE")) {
             val pool = collectionTracks.ifEmpty { tracks }
-            val nxt = WaveEngine.pickNextTrack(waveTargetVec, pool, db.getAllDisliked(), waveRecentIds, waveHistory.map { it.artist }, sessionDislikedIds)
+            val nxt = WaveEngine.pickNextTrack(waveTargetVec, pool, db.getAllDisliked(), waveRecentIds, waveHistory.map { it.artist }, sessionDislikedIds, waveSeedCyrillic)
             if (nxt != null) { playTrack(nxt); return }
         }
         val pool = if (waveMode == "PLAYLIST" && aiQueue.isNotEmpty()) aiQueue else if (isServerOnline) collectionTracks else collectionTracks.filter { it.isDownloaded }
@@ -328,12 +330,22 @@ fun AimpMobileApp() {
         val t = currentTrack ?: return
         if (t.isPinned) return
         controller?.pause()
-        db.adjustTrackWeight(t.id, -0.35f); tracks = db.getAllTracks()
+        val oldIdx = aiQueue.indexOfFirst { it.id == t.id }
+        val nextFromQueue = if (oldIdx >= 0 && oldIdx + 1 < aiQueue.size) aiQueue[oldIdx + 1] else aiQueue.firstOrNull { it.id != t.id }
+        db.deleteTrackById(t.id)
+        tracks = db.getAllTracks()
+        dailyPlaylists = dailyPlaylists.map { pl -> pl.copy(tracks = pl.tracks.filter { it.id != t.id }) }
+        OfflinePlaylistEngine.saveCachedPlaylists(context, dailyPlaylists)
         sessionDislikedIds = sessionDislikedIds + t.id; sessionLikedIds = sessionLikedIds - t.id
         waveTargetVec = WaveEngine.repelNegative(waveTargetVec, t.embedding, 0.32f)
         aiQueue = aiQueue.filter { it.id != t.id }
         activeUrl?.let { url -> scope.launch { syncManager.sendFeedback(url, syncToken, t.id, "dislike") } }
-        playNext(false)
+        if (waveMode == "PLAYLIST") {
+            if (nextFromQueue != null) playTrack(nextFromQueue) else { currentTrack = null; controller?.stop() }
+        } else {
+            currentTrack = null
+            playNext(false)
+        }
     }
 
     DisposableEffect(context) {
@@ -378,7 +390,7 @@ fun AimpMobileApp() {
         topBar = {
             Row(Modifier.fillMaxWidth().background(BgDark).padding(horizontal = 14.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column {
-                    Text("AimpAI (${collectionTracks.size})", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = AccentYellow)
+                    Text("AshFM (${collectionTracks.size})", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = AccentYellow)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(8.dp).clip(CircleShape).background(if (isServerOnline) OnlineGreen else OfflineGray))
                         Spacer(Modifier.width(6.dp))
@@ -407,7 +419,6 @@ fun AimpMobileApp() {
                 NavigationBar(containerColor = BgDark, tonalElevation = 0.dp) {
                     NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 }, icon = { Icon(Icons.Default.Album, null) }, label = { Text("Треки", fontSize = 10.sp) })
                     NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 }, icon = { Icon(Icons.Default.Headphones, null) }, label = { Text("Артисты", fontSize = 10.sp) })
-                    NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 }, icon = { Icon(Icons.Default.GraphicEq, null) }, label = { Text("Волна", fontSize = 10.sp) })
                     NavigationBarItem(selected = selectedTab == 4, onClick = { if (selectedTab == 4) forYouResetTick++; selectedTab = 4 }, icon = { Icon(Icons.Default.Radio, null) }, label = { Text("Для тебя", fontSize = 10.sp) })
                 }
             }
@@ -436,7 +447,7 @@ fun AimpMobileApp() {
                     { syncManager.enforceCacheLimit(0); tracks = db.getAllTracks() }, { saveAllToCache() }, { downloadAllToMusic() },
                     { startAiWave("general") }, { startOfflineWave(null) },
                     { waveMode = "NONE"; waveLabel = "Волна выключена"; aiQueue = emptyList(); activeUrl?.let { u -> scope.launch { isEngineBusy = true; isEngineRunning = syncManager.setAiEngineState(u, syncToken, false); isEngineBusy = false } } })
-                3 -> SettingsTab(
+                3 -> SettingsTab(isEngineRunning, isEngineBusy, { en -> activeUrl?.let { u -> scope.launch { isEngineBusy = true; isEngineRunning = en; val ok = syncManager.setAiEngineState(u, syncToken, en); isEngineRunning = ok; delay(1200L); isEngineBusy = false } } },
                     localUrl, { localUrl = it }, remoteUrl, { remoteUrl = it }, syncToken, { syncToken = it },
                     isSyncing, syncStatus, {
                         prefs.edit().putString("server_url", localUrl).putString("remote_url", remoteUrl).putString("sync_token", syncToken).apply()

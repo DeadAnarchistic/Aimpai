@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
@@ -21,18 +22,34 @@ object CoverLoader {
         if (file.exists() && file.length() > 500L) {
             return@withContext BitmapFactory.decodeFile(file.absolutePath)
         }
-        val cleanUrl = serverUrl?.trim()?.trimEnd('/') ?: return@withContext null
+        var bytes: ByteArray? = null
+        val cleanUrl = serverUrl?.trim()?.trimEnd('/')
+        if (!cleanUrl.isNullOrEmpty()) {
+            try {
+                val builtUrl = Uri.parse(cleanUrl).buildUpon()
+                    .appendPath("api").appendPath("cover").appendPath("image")
+                    .appendQueryParameter("artist", track.artist)
+                    .appendQueryParameter("title", track.title)
+                    .build().toString()
+                val req = Request.Builder().url(builtUrl).addHeader("X-Sync-Token", token.trim()).build()
+                bytes = http.newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.bytes() else null }
+            } catch (_: Exception) {}
+        }
+        if (bytes == null) {
+            try {
+                val itunesUri = Uri.Builder().scheme("https").authority("https://apple.com").appendPath("search")
+                    .appendQueryParameter("term", "${track.artist} ${track.title}")
+                    .appendQueryParameter("entity", "song").appendQueryParameter("limit", "1").build().toString()
+                val json = http.newCall(Request.Builder().url(itunesUri).build()).execute().use { if (it.isSuccessful) it.body?.string() else null }
+                val artUrl = json?.let { JSONObject(it).optJSONArray("results")?.optJSONObject(0)?.optString("artworkUrl100") }
+                    ?.replace("100x100bb", "600x600bb")
+                if (!artUrl.isNullOrEmpty() && artUrl.startsWith("http")) {
+                    bytes = http.newCall(Request.Builder().url(artUrl).build()).execute().use { r -> if (r.isSuccessful) r.body?.bytes() else null }
+                }
+            } catch (_: Exception) {}
+        }
+        if (bytes == null) return@withContext null
         try {
-            val builtUrl = Uri.parse(cleanUrl).buildUpon()
-                .appendPath("api").appendPath("cover").appendPath("image")
-                .appendQueryParameter("artist", track.artist)
-                .appendQueryParameter("title", track.title)
-                .build().toString()
-            val req = Request.Builder().url(builtUrl).addHeader("X-Sync-Token", token.trim()).build()
-            val bytes = http.newCall(req).execute().use { r ->
-                if (r.isSuccessful) r.body?.bytes() else null
-            } ?: return@withContext null
-
             val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@withContext null
             val scaled = Bitmap.createScaledBitmap(bmp, 300, 300, true)
             FileOutputStream(file).use { out -> scaled.compress(Bitmap.CompressFormat.JPEG, 85, out) }
