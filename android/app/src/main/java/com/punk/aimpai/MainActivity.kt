@@ -99,7 +99,7 @@ fun AimpMobileApp() {
         while (true) {
             val res = syncManager.resolveActiveUrl(localUrl, remoteUrl)
             activeUrl = res?.first
-            if (!isEngineBusy) isEngineRunning = res?.second ?: false
+            if (!isEngineBusy && res != null) isEngineRunning = res.second
             delay(8000L)
         }
     }

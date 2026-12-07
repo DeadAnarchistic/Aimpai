@@ -149,16 +149,6 @@ def promote_temp_track_to_library(virtual_id: int, artist: str = "", title: str 
 def is_recommender_running() -> bool:
     return _engine_enabled
 
-def _unused_check() -> bool:
-    global _rec_proc
-    if _rec_proc is not None and _rec_proc.poll() is None:
-        return True
-    try:
-        out = subprocess.check_output(["pgrep", "-f", "aimpai.recommender"], text=True)
-        return bool(out.strip())
-    except Exception:
-        return False
-
 
 def stop_recommender():
     global _rec_proc, _engine_enabled
@@ -170,7 +160,6 @@ def stop_recommender():
     if _rec_proc is not None and _rec_proc.poll() is None:
         _rec_proc.terminate()
         _rec_proc = None
-_engine_enabled = False
     try:
         subprocess.run(["pkill", "-f", "aimpai.recommender"], check=False)
     except Exception:
