@@ -11,7 +11,7 @@ import kotlin.math.sqrt
 
 object MobileAiCurator {
     private val BANNED_ARTISTS = setOf("алиса", "княzz", "король и шут", "сплин", "би-2", "валентин стрыкало")
-    private val STOP_WORDS = listOf("смерт", "войн", "труп", "кров", "убий", "death", "metal", "gore", "grind", "phonk", "remix", "bass boosted")
+    private val STOP_WORDS = listOf("смерт", "войн", "труп", "кров", "убий", "хардбас", "hardbass", "death", "metal", "gore", "grind", "phonk", "remix", "bass", "nightcore", "sped up", "slowed", "dubstep")
 
     private fun normName(s: String): String = s.lowercase().replace(Regex("[^a-zа-яё0-9]"), "")
 
@@ -71,7 +71,8 @@ object MobileAiCurator {
             val q1 = URLEncoder.encode("${seed.artist} ${seed.title}", "UTF-8")
             val r1 = client.newCall(Request.Builder().url("https://apple.com").build()).execute().use { if (it.isSuccessful) it.body?.string() else null }
             val genre = r1?.let { JSONObject(it).optJSONArray("results")?.optJSONObject(0)?.optString("primaryGenreName") }?.takeIf { it.isNotBlank() } ?: "Indie"
-            val searchTerm = if (seedCyr) "$genre русская музыка" else "$genre indie"
+            val searchTerm = if (seedCyr) "$genre русская музыка" else "$genre alternative"
+            val country = if (seedCyr) "RU" else "US"
             val q2 = URLEncoder.encode(searchTerm, "UTF-8")
             val r2 = client.newCall(Request.Builder().url("https://apple.com").build()).execute().use { if (it.isSuccessful) it.body?.string() else null } ?: return emptyList()
             val arr = JSONObject(r2).optJSONArray("results") ?: return emptyList()
@@ -118,7 +119,7 @@ object MobileAiCurator {
             val emb = if (tr.localPath.isNotEmpty()) OnnxAudioEmbedder.computeAndSave(context, db, vid, tr.localPath) else null
             val updatedTr = db.getAllTracks().find { it.id == vid } ?: tr
             val sim = cosine(seedCentered, center(emb, meanVec))
-            if (seedCentered != null && emb != null && sim < 0.12f) continue
+            if (seedCentered != null && emb != null && sim < 0.18f) continue
             downloaded.add(sim to updatedTr)
         }
         downloaded.sortedByDescending { it.first }.map { it.second }

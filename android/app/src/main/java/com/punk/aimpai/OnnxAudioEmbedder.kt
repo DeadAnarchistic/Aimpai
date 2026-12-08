@@ -31,7 +31,7 @@ object OnnxAudioEmbedder {
             e.createSession(modelFile.absolutePath, OrtSession.SessionOptions().apply {
                 setIntraOpNumThreads(2)
             }).also { session = it }
-        } catch (_: Exception) { null }
+        } catch (_: Throwable) { null }
     }
 
     private fun decodeTo48kMono(path: String): FloatArray? {
@@ -90,7 +90,7 @@ object OnnxAudioEmbedder {
                 val idx = (i * ratio).toInt().coerceIn(0, raw.size - 1)
                 raw[idx]
             }
-        } catch (_: Exception) { return null } finally { extractor.release() }
+        } catch (_: Throwable) { return null } finally { extractor.release() }
     }
 
     private val hann = FloatArray(1024) { (0.5 * (1.0 - cos(2.0 * PI * it / 1024.0))).toFloat() }
@@ -162,13 +162,13 @@ object OnnxAudioEmbedder {
             val shape = longArrayOf(1, 1, frames.toLong(), nMels.toLong())
             val tensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(feat), shape)
             val res = sess.run(mapOf("input_features" to tensor))
-            val out = (res[0].value as Array<FloatArray>)[0]
+            val out = (res[0].value as? Array<FloatArray>)?.firstOrNull() ?: return null
             tensor.close(); res.close()
             val norm = WaveEngine.normalize(out)
             val bb = ByteBuffer.allocate(norm.size * 4).order(ByteOrder.LITTLE_ENDIAN)
             norm.forEach { bb.putFloat(it) }
             db.writableDatabase.execSQL("UPDATE tracks SET embedding = ? WHERE id = ?", arrayOf(bb.array(), trackId))
             norm
-        } catch (_: Exception) { null }
+        } catch (_: Throwable) { null }
     }
 }

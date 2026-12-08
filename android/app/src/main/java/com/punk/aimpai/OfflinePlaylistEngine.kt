@@ -73,30 +73,30 @@ object OfflinePlaylistEngine {
         return result
     }
 
-    suspend fun generateAutonomousWithDiscoveries(context: Context, db: LocalDatabase): List<DailyPlaylistUi> {
-        val base = loadOrGenerateOffline(context, db.getAllTracks(), forceNew = true)
-        if (base.isEmpty()) return base
-        val seeds = db.getAllTracks().filter { it.isPinned && it.isDownloaded }.shuffled().take(2)
-        if (seeds.isEmpty()) return base
-        val client = okhttp3.OkHttpClient()
-        val discoveries = mutableListOf<LocalTrack>()
-        val seen = db.getAllTracks().map { it.id }.toMutableSet()
-        for (s in seeds) {
-            val batch = MobileAiCurator.buildAutonomousWaveBatch(context, client, db, s, seen, limit = 4)
-            batch.forEach { if (seen.add(it.id)) discoveries.add(it) }
-        }
-        if (discoveries.isEmpty()) return base
-        var di = 0
-        val enriched = base.map { pl ->
-            val mixed = mutableListOf<LocalTrack>()
-            for ((i, tr) in pl.tracks.withIndex()) {
-                mixed.add(tr)
-                if (i % 2 == 1 && di < discoveries.size) mixed.add(discoveries[di++])
+    suspend fun generateAutonomousWithDiscoveries(context: Context, db: LocalDatabase): List<DailyPlaylistUi> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        try {
+            val base = loadOrGenerateOffline(context, db.getAllTracks(), forceNew = true)
+            if (base.isEmpty()) return@withContext base
+            val seeds = db.getAllTracks().filter { it.isPinned && it.isDownloaded }.shuffled().take(1)
+            if (seeds.isEmpty()) return@withContext base
+            val client = okhttp3.OkHttpClient()
+            val seen = db.getAllTracks().map { it.id }.toMutableSet()
+            val discoveries = MobileAiCurator.buildAutonomousWaveBatch(context, client, db, seeds.first(), seen, limit = 3)
+            if (discoveries.isEmpty()) return@withContext base
+            var di = 0
+            val enriched = base.map { pl ->
+                val mixed = mutableListOf<LocalTrack>()
+                for ((i, tr) in pl.tracks.withIndex()) {
+                    mixed.add(tr)
+                    if (i % 3 == 1 && di < discoveries.size) mixed.add(discoveries[di++])
+                }
+                pl.copy(updatedAt = "Автономный ИИ", tracks = mixed.take(15))
             }
-            pl.copy(updatedAt = "Автономный ИИ", tracks = mixed.take(16))
+            saveCachedPlaylists(context, enriched)
+            enriched
+        } catch (_: Throwable) {
+            loadOrGenerateOffline(context, db.getAllTracks(), forceNew = true)
         }
-        saveCachedPlaylists(context, enriched)
-        return enriched
     }
 
     private fun cosine(a: FloatArray?, b: FloatArray?): Float {

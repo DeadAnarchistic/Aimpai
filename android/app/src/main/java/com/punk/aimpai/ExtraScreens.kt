@@ -58,6 +58,7 @@ fun ArtistsTab(
 
 @Composable
 fun SettingsTab(
+    preferPcAi: Boolean, onPreferPcAiChange: (Boolean) -> Unit,
     isEngineRunning: Boolean, isEngineBusy: Boolean, onToggleEngine: (Boolean) -> Unit,
     localUrl: String, onLocalUrlChange: (String) -> Unit,
     remoteUrl: String, onRemoteUrlChange: (String) -> Unit,
@@ -66,10 +67,20 @@ fun SettingsTab(
     audioQuality: String, onAudioQualityChange: (String) -> Unit,
     cacheMb: Int, pinnedMb: Int, maxCacheMb: Int, bulkDownloadStatus: String,
     isServerOnline: Boolean, onChangeMaxCache: (Int) -> Unit, onClearCache: () -> Unit,
-    onSaveAllToCache: () -> Unit, onDownloadAllToMusic: () -> Unit
+    onSaveAllToCache: () -> Unit, onDownloadAllToMusic: () -> Unit,
+    onResetWaveHistory: () -> Unit = {}
 ) {
     val ctx = LocalContext.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Surface(shape = RoundedCornerShape(12.dp), color = CardDark, modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Приоритет ИИ-сервера ПК", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 14.sp)
+                    Text(if (preferPcAi) "Вкл: ИИ-волна и подборки идут через ПК" else "Выкл: телефон работает сам, ПК как архив", fontSize = 11.sp, color = if (preferPcAi) AccentYellow else StaticCyan)
+                }
+                Switch(checked = preferPcAi, onCheckedChange = onPreferPcAiChange)
+            }
+        }
         Surface(shape = RoundedCornerShape(12.dp), color = CardDark, modifier = Modifier.fillMaxWidth()) {
             Row(Modifier.padding(12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -130,7 +141,10 @@ fun SettingsTab(
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Кэш: $cacheMb / $maxCacheMb МБ • Коллекция: $pinnedMb МБ", fontSize = 12.sp, color = TextSecondary)
-                    TextButton(onClick = onClearCache) { Text("Очистить", fontSize = 12.sp, color = AccentYellow) }
+                    Row {
+                        TextButton(onClick = onResetWaveHistory) { Text("Сброс волн", fontSize = 11.sp, color = StaticCyan) }
+                        TextButton(onClick = onClearCache) { Text("Очистить", fontSize = 11.sp, color = AccentYellow) }
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(500 to "500 МБ", 1500 to "1.5 ГБ", 3000 to "3 ГБ").forEach { (mb, lbl) ->

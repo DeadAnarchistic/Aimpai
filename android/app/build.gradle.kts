@@ -11,8 +11,8 @@ android {
         applicationId = "com.punk.aimpai"
         minSdk = 26
         targetSdk = 34
-        versionCode = 44
-        versionName = "1.1.1"
+        versionCode = 50
+        versionName = "1.1.5"
     }
 
     signingConfigs {
