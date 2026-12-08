@@ -94,6 +94,19 @@ fun AimpMobileApp() {
     var preferPcAi by remember { mutableStateOf(prefs.getBoolean("prefer_pc_ai", false)) }
     var dailyPlaylists by remember { mutableStateOf(OfflinePlaylistEngine.loadOrGenerateOffline(context, tracks)) }
     var isLoadingPlaylists by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (dailyPlaylists.none { pl -> pl.tracks.any { !it.isPinned } }) {
+            isLoadingPlaylists = true
+            val enriched = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { OfflinePlaylistEngine.generateAutonomousWithDiscoveries(context, db) }.getOrNull()
+            }
+            if (!enriched.isNullOrEmpty()) {
+                tracks = db.getAllTracks()
+                dailyPlaylists = enriched
+            }
+            isLoadingPlaylists = false
+        }
+    }
     var activeUrl by remember { mutableStateOf<String?>(null) }
     var isEngineRunning by remember { mutableStateOf(false) }
     var isEngineBusy by remember { mutableStateOf(false) }
@@ -112,7 +125,7 @@ fun AimpMobileApp() {
     LaunchedEffect(localUrl, remoteUrl) {
         while (true) {
             val res = syncManager.resolveActiveUrl(localUrl, remoteUrl)
-            val wasOff = activeUrl == null; activeUrl = res?.first; if (wasOff && activeUrl != null && dailyPlaylists.isEmpty()) { scope.launch { dailyPlaylists = syncManager.fetchDailyPlaylists(activeUrl!!, syncToken); tracks = db.getAllTracks() } }
+            val wasOff = activeUrl == null; activeUrl = res?.first; if (preferPcAi && wasOff && activeUrl != null && dailyPlaylists.isEmpty()) { scope.launch { dailyPlaylists = syncManager.fetchDailyPlaylists(activeUrl!!, syncToken); tracks = db.getAllTracks() } }
             if (!isEngineBusy && res != null) isEngineRunning = res.second
             delay(8000L)
         }
@@ -120,7 +133,15 @@ fun AimpMobileApp() {
 
     fun startPlaybackFile(cand: LocalTrack, path: String, pushHistory: Boolean) {
         val ctrl = controller ?: return
-        val item = MediaItem.Builder().setUri(Uri.fromFile(File(path)))
+        val f = File(path)
+        if (!f.exists() || f.length() < 45000L) {
+            db.deleteTrackById(cand.id)
+            tracks = db.getAllTracks()
+            return
+        }
+        ctrl.stop()
+        ctrl.clearMediaItems()
+        val item = MediaItem.Builder().setUri(Uri.fromFile(f))
             .setMediaMetadata(MediaMetadata.Builder().setTitle(cand.title).setArtist(cand.artist).build()).build()
         ctrl.setMediaItem(item); ctrl.prepare(); ctrl.play()
         db.touchTrack(cand.id); tracks = db.getAllTracks()
@@ -218,14 +239,21 @@ fun AimpMobileApp() {
             waveTargetVec = s.embedding?.let { WaveEngine.normalize(it) }
             waveSeedCyrillic = WaveEngine.hasCyrillic("${s.artist} ${s.title}")
             waveForwardStack = emptyList(); waveHistory = listOf(s); waveRecentIds = setOf(s.id)
-            val instantBridge = WaveEngine.pickNextTrack(waveTargetVec, collectionTracks.ifEmpty { tracks }, db.getAllDisliked(), waveRecentIds + sessionPlayedIds, listOf(s.artist), sessionDislikedIds, waveSeedCyrillic)
-            aiQueue = listOfNotNull(instantBridge)
+            val ownPool = collectionTracks.filter { it.isDownloaded }.ifEmpty { tracks.filter { it.isDownloaded && it.isPinned } }
+            val used = (waveRecentIds + sessionPlayedIds).toMutableSet()
+            val ownBridge = mutableListOf<LocalTrack>()
+            repeat(3) {
+                val pick = WaveEngine.pickNextTrack(waveTargetVec, ownPool, db.getAllDisliked(), used, (listOf(s.artist) + ownBridge.map { it.artist }), sessionDislikedIds, waveSeedCyrillic, s.embedding)
+                    ?: WaveEngine.pickNextTrack(waveTargetVec, ownPool, db.getAllDisliked(), setOf(s.id), listOf(s.artist), sessionDislikedIds, waveSeedCyrillic, s.embedding)
+                if (pick != null) { ownBridge.add(pick); used.add(pick.id) }
+            }
+            aiQueue = ownBridge
             if (currentTrack?.id != s.id) playTrack(s)
             scope.launch {
                 isLoadingAi = true
-                val batch = MobileAiCurator.buildAutonomousWaveBatch(context, okhttp3.OkHttpClient(), db, s, waveRecentIds + sessionPlayedIds, limit = 4)
+                val batch = MobileAiCurator.buildAutonomousWaveBatch(context, okhttp3.OkHttpClient(), db, s, waveRecentIds + sessionPlayedIds, limit = 2)
                 tracks = db.getAllTracks()
-                if (batch.isNotEmpty()) aiQueue = batch + aiQueue.filter { it.id !in waveRecentIds }
+                if (batch.isNotEmpty()) { val own = aiQueue.filter { it.isPinned }; aiQueue = own.take(2) + batch.take(2) + own.drop(2) }
                 isLoadingAi = false
             }
             return
@@ -251,10 +279,15 @@ fun AimpMobileApp() {
                     if (batch.isNotEmpty()) aiQueue = batch else startOfflineWave(seed)
                 }
             }.onFailure {
-                if (seed != null) {
-                    val batch = MobileAiCurator.buildAutonomousWaveBatch(context, okhttp3.OkHttpClient(), db, seed, waveRecentIds, limit = 5)
+                val autoSeed = seed ?: currentTrack ?: collectionTracks.filter { it.isDownloaded }.randomOrNull()
+                if (autoSeed != null) {
+                    aiWaveSeedId = autoSeed.id
+                    waveLabel = "Эфир: ${autoSeed.artist}"
+                    val batch = MobileAiCurator.buildAutonomousWaveBatch(context, okhttp3.OkHttpClient(), db, autoSeed, waveRecentIds, limit = 5)
                     tracks = db.getAllTracks()
-                    if (batch.isNotEmpty()) aiQueue = batch else startOfflineWave(seed)
+                    if (batch.isNotEmpty()) {
+                        if (seed == null) { aiQueue = batch.drop(1); playTrack(batch.first()) } else { aiQueue = batch }
+                    } else startOfflineWave(autoSeed)
                 }
             }
         }
@@ -274,10 +307,14 @@ fun AimpMobileApp() {
                 positionMs in 2000L..19999L -> "skip"
                 else -> null
             }
+            if (act == "skip" && cur.embedding != null) {
+                waveTargetVec = WaveEngine.repelNegative(waveTargetVec, cur.embedding, 0.24f)
+            } else if (act == "complete" && cur.embedding != null) {
+                waveTargetVec = WaveEngine.blendPositive(waveTargetVec, cur.embedding, 0.22f)
+            }
             if (act != null) activeUrl?.let { u -> scope.launch { syncManager.sendFeedback(u, syncToken, cur.id, act) } }
         }
         if (repeatMode == 2 && cur != null) { playTrack(cur, false); return }
-        if (adaptPositive && cur != null && waveMode.startsWith("OFFLINE")) waveTargetVec = WaveEngine.blendPositive(waveTargetVec, cur.embedding, 0.22f)
         if (waveMode == "PLAYLIST") {
             val pool = aiQueue
             if (pool.isEmpty()) return
@@ -292,21 +329,62 @@ fun AimpMobileApp() {
             return
         }
         if (waveMode == "AI_SERVER") {
-            if (aiQueue.isNotEmpty()) { val nxt = aiQueue.first(); aiQueue = aiQueue.drop(1); playTrack(nxt); return }
+            if (aiQueue.isNotEmpty()) {
+                val nxt = aiQueue.first()
+                val rest = aiQueue.drop(1)
+                aiQueue = rest
+                waveRecentIds = waveRecentIds + nxt.id
+                sessionPlayedIds = (sessionPlayedIds + nxt.id).toList().takeLast(250).toSet(); prefs.edit().putString("wave_local_seen", sessionPlayedIds.joinToString(",")).apply()
+                waveHistory = (waveHistory + nxt).takeLast(120)
+                waveTargetVec = WaveEngine.blendPositive(waveTargetVec, nxt.embedding, 0.14f)
+                playTrack(nxt)
+                val seedTr = tracks.find { it.id == aiWaveSeedId } ?: nxt
+                if (rest.none { !it.isPinned } && !isLoadingAi) {
+                    scope.launch {
+                        isLoadingAi = true
+                        val batch = MobileAiCurator.buildAutonomousWaveBatch(context, okhttp3.OkHttpClient(), db, seedTr, waveRecentIds + sessionPlayedIds, limit = 2)
+                        tracks = db.getAllTracks()
+                        isLoadingAi = false
+                        if (batch.isNotEmpty()) {
+                            val fresh = batch.filter { it.id !in waveRecentIds && it.id !in sessionPlayedIds && aiQueue.none { q -> q.id == it.id } }.take(2)
+                            aiQueue = aiQueue.take(2) + fresh + aiQueue.drop(2)
+                        }
+                    }
+                }
+                return
+            }
             val url = if (preferPcAi) activeUrl else null
             if (url == null) {
                 val seedTr = tracks.find { it.id == aiWaveSeedId } ?: cur
+                val ownPool = collectionTracks.filter { it.isDownloaded }.ifEmpty { tracks.filter { it.isDownloaded && it.isPinned } }
+                val used = (waveRecentIds + sessionPlayedIds).toMutableSet()
+                val nextOwn = mutableListOf<LocalTrack>()
+                repeat(3) {
+                    val p = WaveEngine.pickNextTrack(waveTargetVec ?: cur?.embedding, ownPool, db.getAllDisliked(), used, (waveHistory.takeLast(10).map { it.artist } + nextOwn.map { it.artist }), sessionDislikedIds, waveSeedCyrillic, seedTr?.embedding)
+                        ?: WaveEngine.pickNextTrack(waveTargetVec ?: cur?.embedding, ownPool, db.getAllDisliked(), setOfNotNull(cur?.id), emptyList(), sessionDislikedIds, waveSeedCyrillic, seedTr?.embedding)
+                    if (p != null) { nextOwn.add(p); used.add(p.id) }
+                }
+                if (nextOwn.isNotEmpty()) {
+                    val first = nextOwn.first()
+                    waveRecentIds = waveRecentIds + first.id
+                    sessionPlayedIds = (sessionPlayedIds + first.id).toList().takeLast(250).toSet(); prefs.edit().putString("wave_local_seen", sessionPlayedIds.joinToString(",")).apply()
+                    waveHistory = (waveHistory + first).takeLast(60)
+                    waveTargetVec = WaveEngine.blendPositive(waveTargetVec, first.embedding, 0.14f)
+                    aiQueue = nextOwn.drop(1)
+                    playTrack(first)
+                }
                 if (seedTr != null && !isLoadingAi) {
                     scope.launch {
                         isLoadingAi = true
-                        val batch = MobileAiCurator.buildAutonomousWaveBatch(context, okhttp3.OkHttpClient(), db, seedTr, waveRecentIds + sessionPlayedIds, limit = 5)
+                        val batch = MobileAiCurator.buildAutonomousWaveBatch(context, okhttp3.OkHttpClient(), db, seedTr, waveRecentIds + sessionPlayedIds, limit = 2)
                         tracks = db.getAllTracks()
                         isLoadingAi = false
-                        if (batch.isNotEmpty()) { aiQueue = batch.drop(1); playTrack(batch.first()) }
+                        if (batch.isNotEmpty()) {
+                            val fresh = batch.filter { it.id !in waveRecentIds && it.id !in sessionPlayedIds && aiQueue.none { q -> q.id == it.id } }.take(2)
+                            aiQueue = aiQueue.take(2) + fresh + aiQueue.drop(2)
+                        }
                     }
                 }
-                val bridge = WaveEngine.pickNextTrack(waveTargetVec ?: cur?.embedding, collectionTracks.ifEmpty { tracks }, db.getAllDisliked(), waveRecentIds + sessionPlayedIds, waveHistory.map { it.artist }, sessionDislikedIds, waveSeedCyrillic)
-                if (bridge != null) playTrack(bridge)
                 return
             }
             scope.launch {
@@ -475,7 +553,7 @@ fun AimpMobileApp() {
                             }
                             IconButton(onClick = { onDislike() }, enabled = !curInCol) { Icon(Icons.Default.Block, "Dislike", tint = if (curInCol) OfflineGray.copy(alpha = 0.35f) else TextSecondary) }
                             IconButton(onClick = { if (isPlaying) controller?.pause() else controller?.play() }) { Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Play", tint = AccentYellow) }
-                            IconButton(onClick = { playNext(false) }, enabled = !isLoadingAi) { Icon(Icons.Default.SkipNext, "Next", tint = if (isLoadingAi) OfflineGray else TextPrimary) }
+                            IconButton(onClick = { playNext(false) }) { Icon(Icons.Default.SkipNext, "Next", tint = TextPrimary) }
                         }
                     }
                 }
@@ -498,7 +576,13 @@ fun AimpMobileApp() {
                     { tr -> scope.launch { syncManager.unlikeAndRemoveTrack(activeUrl, syncToken, tr); tracks = db.getAllTracks(); if (currentTrack?.id == tr.id) currentTrack = tracks.find { it.id == tr.id } } },
                     { tr -> scope.launch { bulkDownloadStatus = "Скачивание: ${tr.title}..."; val ok = syncManager.exportTrackToPublicMusic(activeUrl, syncToken, tr); bulkDownloadStatus = if (ok) "Скачано в Music/AimpAI: ${tr.title}" else "Не удалось скачать" } })
                 4 -> ForYouTab(dailyPlaylists, isLoadingPlaylists, forYouResetTick,
-                    { scope.launch { isLoadingPlaylists = true; val u = if (preferPcAi) activeUrl else null; val res = if (u != null) syncManager.fetchDailyPlaylists(u, syncToken, true) else emptyList(); tracks = db.getAllTracks(); dailyPlaylists = res.ifEmpty { OfflinePlaylistEngine.generateAutonomousWithDiscoveries(context, db) }; tracks = db.getAllTracks(); isLoadingPlaylists = false } },
+                    { scope.launch { isLoadingPlaylists = true; val u = if (preferPcAi) activeUrl else null; val res = if (u != null) syncManager.fetchDailyPlaylists(u, syncToken, true) else emptyList(); tracks = db.getAllTracks(); dailyPlaylists = res.ifEmpty {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                runCatching { OfflinePlaylistEngine.generateAutonomousWithDiscoveries(context, db) }
+                                    .getOrElse { OfflinePlaylistEngine.loadOrGenerateOffline(context, db.getAllTracks(), forceNew = true) }
+                            }
+                        }
+                        tracks = db.getAllTracks(); isLoadingPlaylists = false } },
                     { pl, startTr -> if (pl.tracks.isNotEmpty()) { waveMode = "PLAYLIST"; waveLabel = pl.title; aiQueue = pl.tracks; val first = startTr ?: pl.tracks.first(); playTrack(first); prefetchQueueHead(pl.tracks) } })
                 1 -> ArtistsTab(tracks, isServerOnline,
                     { art -> selectedArtist = art; listFilter = 0; selectedTab = 0 },
@@ -517,7 +601,7 @@ fun AimpMobileApp() {
                         scope.launch {
                             isSyncing = true
                             val res = syncManager.resolveActiveUrl(localUrl, remoteUrl)
-                            val wasOff = activeUrl == null; activeUrl = res?.first; if (wasOff && activeUrl != null && dailyPlaylists.isEmpty()) { scope.launch { dailyPlaylists = syncManager.fetchDailyPlaylists(activeUrl!!, syncToken); tracks = db.getAllTracks() } }; isEngineRunning = res?.second ?: false
+                            val wasOff = activeUrl == null; activeUrl = res?.first; if (preferPcAi && wasOff && activeUrl != null && dailyPlaylists.isEmpty()) { scope.launch { dailyPlaylists = syncManager.fetchDailyPlaylists(activeUrl!!, syncToken); tracks = db.getAllTracks() } }; isEngineRunning = res?.second ?: false
                             syncStatus = if (activeUrl == null) "Сервер недоступен" else {
                                 val pend = (prefs.getString("pending_pc_imports", "") ?: "").split(";;").filter { it.isNotBlank() }
                                 if (pend.isNotEmpty()) {
@@ -532,7 +616,34 @@ fun AimpMobileApp() {
                     audioQuality, { q -> audioQuality = q; prefs.edit().putString("audio_quality", q).apply() },
                     cacheMb, pinnedMb, maxCacheMb, bulkDownloadStatus, isServerOnline,
                     { mb -> maxCacheMb = mb; prefs.edit().putInt("max_cache_mb", mb).apply(); syncManager.enforceCacheLimit(mb); tracks = db.getAllTracks() },
-                    { syncManager.enforceCacheLimit(0); tracks = db.getAllTracks() }, { saveAllToCache() }, { downloadAllToMusic() }
+                    { syncManager.enforceCacheLimit(0); tracks = db.getAllTracks() }, { saveAllToCache() }, { downloadAllToMusic() },
+                    {
+                        val wasWave = waveMode != "NONE" && waveMode != "PLAYLIST"
+                        val prevMode = waveMode; val prevSub = aiWaveSubMode
+                        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                            prefs.edit().remove("cached_playlists_json").apply()
+                            db.getAllTracks().filter { !it.isPinned }.forEach {
+                                if (it.localPath.isNotBlank()) java.io.File(it.localPath).delete()
+                                db.deleteTrackById(it.id)
+                            }
+                            java.io.File(context.filesDir, "music_cache").listFiles()?.filter { it.name.startsWith("standalone_") }?.forEach { it.delete() }
+                            val freshTracks = db.getAllTracks()
+                            val freshPlaylists = OfflinePlaylistEngine.generateAutonomousWithDiscoveries(context, db)
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                sessionPlayedIds = emptySet(); sessionLikedIds = emptySet(); sessionDislikedIds = emptySet()
+                                waveRecentIds = emptySet(); waveHistory = emptyList(); waveForwardStack = emptyList(); aiQueue = emptyList()
+                                waveTargetVec = null; waveSeedCyrillic = null
+                                waveMode = "NONE"; waveLabel = ""
+                                tracks = freshTracks
+                                dailyPlaylists = freshPlaylists
+                                forYouResetTick += 1
+                                bulkDownloadStatus = "Сброс: ${MobileAiCurator.lastDebugInfo}"
+                                if (wasWave) {
+                                    if (prevMode.startsWith("OFFLINE")) startOfflineWave(null) else startAiWave(prevSub, null)
+                                }
+                            }
+                        }
+                    }
                 )
             }
         }

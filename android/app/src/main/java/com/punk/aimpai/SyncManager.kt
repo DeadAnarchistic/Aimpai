@@ -86,10 +86,25 @@ class SyncManager(private val context: Context, private val db: LocalDatabase) {
             db.replaceDislikedTracks(disList)
 
             db.writableDatabase.execSQL("DELETE FROM tracks WHERE id >= 1000000 AND is_pinned = 0")
+            val existingById = db.getAllTracks().associateBy { it.id }
+            var replacedCount = 0
             for (i in 0 until tracksArr.length()) {
                 val o = tracksArr.getJSONObject(i)
+                val tid = o.getInt("id")
+                val newFileName = o.getString("file_name")
+                val pcMtime = o.optLong("mtime", 0L)
+                val oldTr = existingById[tid]
+                if (oldTr != null && oldTr.isDownloaded) {
+                    val f = File(oldTr.localPath)
+                    val isNewerOnPc = pcMtime > 0L && f.exists() && pcMtime > (f.lastModified() / 1000L) + 60L
+                    if (!f.exists() || isNewerOnPc || (oldTr.fileName.isNotBlank() && oldTr.fileName != newFileName)) {
+                        if (f.exists()) f.delete()
+                        db.writableDatabase.execSQL("UPDATE tracks SET local_path = '' WHERE id = ?", arrayOf(tid))
+                        replacedCount++
+                    }
+                }
                 db.upsertMetadata(
-                    o.getInt("id"), o.getString("artist"), o.getString("title"), o.getString("file_name"),
+                    tid, o.getString("artist"), o.getString("title"), newFileName,
                     o.optDouble("taste_weight", 1.0).toFloat(), o.optInt("play_count", 0),
                     VectorUtils.decodeBase64ToFloatArray(o.optString("embedding_b64"))
                 )

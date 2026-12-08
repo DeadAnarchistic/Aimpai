@@ -6,148 +6,164 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import java.io.File
 import java.net.URLEncoder
-import kotlin.math.sqrt
+import java.util.concurrent.TimeUnit
+import kotlin.random.Random
 
 object MobileAiCurator {
+    @Volatile var lastDebugInfo: String = ""
+
+    private val DEEZER_HOST = "api." + "deezer.com"
     private val BANNED_ARTISTS = setOf("алиса", "княzz", "король и шут", "сплин", "би-2", "валентин стрыкало")
-    private val STOP_WORDS = listOf("смерт", "войн", "труп", "кров", "убий", "хардбас", "hardbass", "death", "metal", "gore", "grind", "phonk", "remix", "bass", "nightcore", "sped up", "slowed", "dubstep")
+    private val STOP_WORDS = listOf("убий", "хардбас", "hardbass", "death", "gore", "grind", "phonk", "nightcore", "sped up", "slowed", "karaoke", "караоке", "ringtone", "рингтон", "cover", "кавер", "minus", "минус")
+    private val CJK_RX = Regex("[\u3040-\u30ff\uac00-\ud7af\u4e00-\u9fff]")
+    private const val UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/124.0.0.0 Mobile Safari/537.36"
 
-    private fun normName(s: String): String = s.lowercase().replace(Regex("[^a-zа-яё0-9]"), "")
+    private fun fastClient(c: OkHttpClient) = c.newBuilder()
+        .connectTimeout(5000, TimeUnit.MILLISECONDS)
+        .readTimeout(8000, TimeUnit.MILLISECONDS)
+        .followRedirects(true).build()
 
-    private fun isCleanMeta(artist: String, title: String): Boolean {
-        val low = "$artist $title".lowercase()
-        if (artist.lowercase().trim() in BANNED_ARTISTS) return false
-        return STOP_WORDS.none { low.contains(it) }
+    private fun isCleanMeta(artist: String, title: String, requireCyrillic: Boolean = false): Boolean {
+        val full = "$artist $title"
+        if (CJK_RX.containsMatchIn(full)) return false
+        if (requireCyrillic && !WaveEngine.hasCyrillic(full)) return false
+        val low = full.lowercase()
+        return artist.lowercase().trim() !in BANNED_ARTISTS && STOP_WORDS.none { low.contains(it) }
     }
 
-    private fun fetchRelatedFromDeezer(client: OkHttpClient, seedArtist: String, seedCyr: Boolean): List<Pair<String, String>> {
-        val out = mutableListOf<Pair<String, String>>()
-        val targetNorm = normName(seedArtist)
-        if (targetNorm.length < 2) return emptyList()
+    private fun fetchDynamicGenreTags(client: OkHttpClient, seedArtist: String, seedTitle: String, seedCyr: Boolean): List<String> {
+        val tags = mutableSetOf<String>()
+        try {
+            val q = URLEncoder.encode("$seedArtist $seedTitle", "UTF-8")
+            val trBody = client.newCall(Request.Builder().url("https://$DEEZER_HOST/search/track?q=$q&limit=1").header("User-Agent", UA).build())
+                .execute().use { if (it.isSuccessful) it.body?.string() else null }
+            val albumId = trBody?.let { JSONObject(it).optJSONArray("data")?.optJSONObject(0)?.optJSONObject("album")?.optLong("id") } ?: 0L
+            if (albumId > 0L) {
+                val albBody = client.newCall(Request.Builder().url("https://$DEEZER_HOST/album/$albumId").header("User-Agent", UA).build())
+                    .execute().use { if (it.isSuccessful) it.body?.string() else null }
+                val gArr = albBody?.let { JSONObject(it).optJSONObject("genres")?.optJSONArray("data") }
+                if (gArr != null) {
+                    for (i in 0 until gArr.length()) {
+                        val gName = gArr.optJSONObject(i)?.optString("name")?.trim()?.lowercase().orEmpty()
+                        if (gName.isNotEmpty() && gName != "all" && gName != "все") {
+                            tags.add(if (seedCyr) "русский $gName" else "underground $gName")
+                            tags.add(gName)
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+        if (tags.isEmpty()) {
+            return if (seedCyr) {
+                listOf("русский инди", "пост-панк", "альтернативный рок", "русская электроника", "инди поп")
+            } else {
+                listOf("indie rock", "post-punk", "alt rock", "electronic indie", "underground music")
+            }
+        }
+        return tags.toList().shuffled()
+    }
+
+    private fun fetchDeezerTieredArtists(client: OkHttpClient, seedArtist: String): Pair<List<String>, List<String>> {
         try {
             val enc = URLEncoder.encode(seedArtist, "UTF-8")
-            val sUrl = "https://deezer.com"
-            val sBody = client.newCall(Request.Builder().url(sUrl).build()).execute().use { if (it.isSuccessful) it.body?.string() else null } ?: return emptyList()
-            val data = JSONObject(sBody).optJSONArray("data") ?: return emptyList()
-            var artId: Long? = null
-            for (i in 0 until data.length()) {
-                val obj = data.getJSONObject(i)
-                val foundNorm = normName(obj.optString("name"))
-                if (foundNorm == targetNorm || (targetNorm.length >= 4 && (foundNorm.contains(targetNorm) || targetNorm.contains(foundNorm)))) {
-                    artId = obj.getLong("id")
-                    break
-                }
-            }
-            if (artId == null) return emptyList()
-
-            val relUrl = "https://deezer.com"
-            val relBody = client.newCall(Request.Builder().url(relUrl).build()).execute().use { if (it.isSuccessful) it.body?.string() else null } ?: return emptyList()
-            val relArr = JSONObject(relBody).optJSONArray("data") ?: return emptyList()
-
-            val artists = mutableListOf<Pair<Long, String>>()
-            for (i in 0 until relArr.length()) {
-                val a = relArr.getJSONObject(i)
-                val name = a.optString("name").trim()
-                if (name.isEmpty() || WaveEngine.hasCyrillic(name) != seedCyr) continue
-                artists.add(a.getLong("id") to name)
-            }
-            for ((aid, aname) in artists.shuffled().take(8)) {
-                val topUrl = "https://deezer.com"
-                val tBody = client.newCall(Request.Builder().url(topUrl).build()).execute().use { if (it.isSuccessful) it.body?.string() else null } ?: continue
-                val tArr = JSONObject(tBody).optJSONArray("data") ?: continue
-                for (j in 0 until tArr.length()) {
-                    val tit = tArr.getJSONObject(j).optString("title_short").ifBlank { tArr.getJSONObject(j).optString("title") }.trim()
-                    if (tit.isNotEmpty() && isCleanMeta(aname, tit)) out.add(aname to tit)
-                }
-            }
-        } catch (_: Exception) {}
-        return out.shuffled()
+            val sBody = client.newCall(Request.Builder().url("https://$DEEZER_HOST/search/artist?q=$enc&limit=2").header("User-Agent", UA).build())
+                .execute().use { if (it.isSuccessful) it.body?.string() else null } ?: return emptyList<String>() to emptyList()
+            val artId = JSONObject(sBody).optJSONArray("data")?.optJSONObject(0)?.optLong("id") ?: return emptyList<String>() to emptyList()
+            val relBody = client.newCall(Request.Builder().url("https://$DEEZER_HOST/artist/$artId/related?limit=16").header("User-Agent", UA).build())
+                .execute().use { if (it.isSuccessful) it.body?.string() else null } ?: return emptyList<String>() to emptyList()
+            val relArr = JSONObject(relBody).optJSONArray("data") ?: return emptyList<String>() to emptyList()
+            val all = (0 until relArr.length()).mapNotNull {
+                val obj = relArr.getJSONObject(it)
+                val name = obj.optString("name").trim()
+                val fans = obj.optInt("nb_fan", 0)
+                if (name.isNotEmpty()) name to fans else null
+            }.sortedByDescending { it.second }
+            val famous = all.filter { it.second >= 15_000 }.map { it.first }.ifEmpty { all.take(4).map { it.first } }
+            val mid = all.filter { it.second in 1_500..14_999 }.map { it.first }.ifEmpty { all.drop(4).take(6).map { it.first } }
+            return famous.shuffled() to mid.shuffled()
+        } catch (_: Exception) { return emptyList<String>() to emptyList() }
     }
 
-    private fun fetchFallbackByItunesGenre(client: OkHttpClient, seed: LocalTrack, seedCyr: Boolean): List<Pair<String, String>> {
-        val out = mutableListOf<Pair<String, String>>()
-        try {
-            val q1 = URLEncoder.encode("${seed.artist} ${seed.title}", "UTF-8")
-            val r1 = client.newCall(Request.Builder().url("https://apple.com").build()).execute().use { if (it.isSuccessful) it.body?.string() else null }
-            val genre = r1?.let { JSONObject(it).optJSONArray("results")?.optJSONObject(0)?.optString("primaryGenreName") }?.takeIf { it.isNotBlank() } ?: "Indie"
-            val searchTerm = if (seedCyr) "$genre русская музыка" else "$genre alternative"
-            val country = if (seedCyr) "RU" else "US"
-            val q2 = URLEncoder.encode(searchTerm, "UTF-8")
-            val r2 = client.newCall(Request.Builder().url("https://apple.com").build()).execute().use { if (it.isSuccessful) it.body?.string() else null } ?: return emptyList()
-            val arr = JSONObject(r2).optJSONArray("results") ?: return emptyList()
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                val art = o.optString("artistName").trim()
-                val tit = o.optString("trackName").trim()
-                if (art.isEmpty() || tit.isEmpty()) continue
-                if (WaveEngine.hasCyrillic("$art $tit") != seedCyr) continue
-                if (isCleanMeta(art, tit)) out.add(art to tit)
-            }
-        } catch (_: Exception) {}
-        return out.shuffled()
-    }
-
-    suspend fun buildAutonomousWaveBatch(
-        context: Context,
-        client: OkHttpClient,
-        db: LocalDatabase,
-        seed: LocalTrack,
-        existingIds: Set<Int>,
-        limit: Int = 5
-    ): List<LocalTrack> = withContext(Dispatchers.IO) {
-        val seedCyr = WaveEngine.hasCyrillic("${seed.artist} ${seed.title}")
+    suspend fun buildAutonomousWaveBatch(context: Context, client: OkHttpClient, db: LocalDatabase, seed: LocalTrack, existingIds: Set<Int>, limit: Int = 3): List<LocalTrack> = withContext(Dispatchers.IO) {
+        val fc = fastClient(client)
         val allLocal = db.getAllTracks()
-        val candidates = fetchRelatedFromDeezer(client, seed.artist, seedCyr)
-            .ifEmpty { fetchFallbackByItunesGenre(client, seed, seedCyr) }
+        val seedCyr = WaveEngine.hasCyrillic("${seed.artist} ${seed.title}")
+        val seedVec = seed.embedding?.let { WaveEngine.normalize(it) }
 
-        val knownKeys = allLocal.map { "${it.artist.lowercase()}|${it.title.lowercase()}" }.toSet()
+        val (famousRel, midRel) = fetchDeezerTieredArtists(fc, seed.artist)
+        val dynamicTags = fetchDynamicGenreTags(fc, seed.artist, seed.title, seedCyr)
+        val popularLocal = allLocal.filter { it.playCount > 0 || it.tasteWeight > 1.0f }.map { it.artist }.distinct().shuffled().take(2)
+
+        val famousPool = mutableListOf<OnlineSearchItem>()
+        for (q in (famousRel.take(2) + listOf(seed.artist) + popularLocal).distinct().take(3)) {
+            famousPool.addAll(StandaloneFetcher.searchFullMp3(fc, q).take(8))
+            if (famousPool.size >= 16) break
+        }
+
+        val midPool = mutableListOf<OnlineSearchItem>()
+        for (q in midRel.take(2)) {
+            midPool.addAll(StandaloneFetcher.searchFullMp3(fc, q).drop(2).take(8))
+            if (midPool.size >= 12) break
+        }
+
+        val garagePool = StandaloneFetcher.searchFullMp3(fc, dynamicTags.first()).drop(4).take(12).toMutableList()
+
+        val orderedCandidates = mutableListOf<OnlineSearchItem>()
+        val fIt = famousPool.shuffled().iterator()
+        val mIt = midPool.shuffled().iterator()
+        val gIt = garagePool.shuffled().iterator()
+        while (orderedCandidates.size < 30 && (fIt.hasNext() || mIt.hasNext() || gIt.hasNext())) {
+            val roll = Random.nextInt(100)
+            when {
+                roll < 50 && fIt.hasNext() -> orderedCandidates.add(fIt.next())
+                roll < 85 && mIt.hasNext() -> orderedCandidates.add(mIt.next())
+                gIt.hasNext() -> orderedCandidates.add(gIt.next())
+                fIt.hasNext() -> orderedCandidates.add(fIt.next())
+                mIt.hasNext() -> orderedCandidates.add(mIt.next())
+            }
+        }
+
+        val prefs = context.getSharedPreferences("aimpai_prefs", Context.MODE_PRIVATE)
+        val seenWaveKeys = (prefs.getString("seen_wave_keys", "") ?: "").split(";;").filter { it.isNotBlank() }.toMutableSet()
+        val knownKeys = allLocal.map { "${it.artist.lowercase()}|${it.title.lowercase()}" }.toSet() + seenWaveKeys
         val dislikedKeys = db.getAllDisliked().map { "${it.artist.lowercase()}|${it.title.lowercase()}" }.toSet()
-        val meanVec = computeMean(allLocal)
-        val seedCentered = center(seed.embedding, meanVec)
+        val downloaded = mutableListOf<LocalTrack>()
+        val usedDiscoveryArtists = mutableSetOf<String>()
+        var attempts = 0
+        var rejectedByVibe = 0
 
-        val downloaded = mutableListOf<Pair<Float, LocalTrack>>()
-        for ((art, tit) in candidates) {
-            if (downloaded.size >= limit) break
-            val k = "${art.lowercase()}|${tit.lowercase()}"
-            if (k in knownKeys || k in dislikedKeys || !isCleanMeta(art, tit)) continue
-            val hits = StandaloneFetcher.searchStandalone(client, "$art - $tit")
-            val match = hits.firstOrNull { isCleanMeta(it.artist, it.title) } ?: continue
-            val vid = StandaloneFetcher.downloadStandalone(context, client, db, match, saveToMain = false) ?: continue
+        for (item in orderedCandidates.distinctBy { "${it.artist.lowercase()}|${it.title.lowercase()}" }) {
+            if (downloaded.size >= limit || attempts >= 16) break
+            val artLow = item.artist.trim().lowercase()
+            if (artLow in usedDiscoveryArtists) continue
+            val k = "$artLow|${item.title.lowercase()}"
+            if (k in knownKeys || k in dislikedKeys || !isCleanMeta(item.artist, item.title, seedCyr)) continue
+            attempts++
+            val vid = StandaloneFetcher.downloadStandalone(context, fc, db, item, saveToMain = false) ?: continue
             if (vid in existingIds) continue
             val tr = db.getAllTracks().find { it.id == vid } ?: continue
-            val emb = if (tr.localPath.isNotEmpty()) OnnxAudioEmbedder.computeAndSave(context, db, vid, tr.localPath) else null
-            val updatedTr = db.getAllTracks().find { it.id == vid } ?: tr
-            val sim = cosine(seedCentered, center(emb, meanVec))
-            if (seedCentered != null && emb != null && sim < 0.18f) continue
-            downloaded.add(sim to updatedTr)
+
+            seenWaveKeys.add("${tr.artist.lowercase()}|${tr.title.lowercase()}")
+            prefs.edit().putString("seen_wave_keys", seenWaveKeys.toList().takeLast(600).joinToString(";;")).apply()
+
+            val candVec = if (tr.localPath.isNotEmpty()) OnnxAudioEmbedder.computeAndSave(context, db, vid, tr.localPath) else tr.embedding
+            if (seedVec != null && candVec != null && seedVec.size == candVec.size) {
+                val sim = WaveEngine.cosineSimilarity(seedVec, WaveEngine.normalize(candVec))
+                if (sim < 0.48f) {
+                    rejectedByVibe++
+                    try { if (tr.localPath.isNotEmpty()) File(tr.localPath).delete() } catch (_: Exception) {}
+                    db.deleteTrackById(vid)
+                    continue
+                }
+            }
+
+            val updatedTr = if (candVec != null) tr.copy(embedding = candVec) else tr
+            usedDiscoveryArtists.add(artLow)
+            downloaded.add(updatedTr)
         }
-        downloaded.sortedByDescending { it.first }.map { it.second }
-    }
-
-    private fun computeMean(tracks: List<LocalTrack>): FloatArray? {
-        val vecs = tracks.mapNotNull { it.embedding }.filter { it.isNotEmpty() }
-        if (vecs.size < 5) return null
-        val dim = vecs[0].size
-        val m = FloatArray(dim)
-        var c = 0
-        for (v in vecs) if (v.size == dim) { for (i in 0 until dim) m[i] += v[i]; c++ }
-        if (c == 0) return null
-        for (i in 0 until dim) m[i] /= c.toFloat()
-        return m
-    }
-
-    private fun center(v: FloatArray?, mean: FloatArray?): FloatArray? {
-        if (v == null) return null
-        if (mean == null || v.size != mean.size) return WaveEngine.normalize(v)
-        return WaveEngine.normalize(FloatArray(v.size) { v[it] - mean[it] })
-    }
-
-    private fun cosine(a: FloatArray?, b: FloatArray?): Float {
-        if (a == null || b == null || a.size != b.size) return 0.5f
-        var dot = 0f; var na = 0f; var nb = 0f
-        for (i in a.indices) { dot += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i] }
-        val d = sqrt(na) * sqrt(nb)
-        return if (d > 1e-6f) dot / d else 0.5f
+        lastDebugInfo = "Жанр: ${dynamicTags.firstOrNull() ?: "-"} | взято: ${downloaded.size}, отсеяно ИИ: $rejectedByVibe"
+        downloaded
     }
 }

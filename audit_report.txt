@@ -1,0 +1,496 @@
+[10] cape, Winter, EVO — NO MORE DEATH ULTRAFUNK (Sped Up)
+    Причина: Расхождение длительности: файл 136с vs эталон 108с ('cape - NO MORE DEATH ULTRAFUNK (Sped Up)')
+    Файл: /mnt/hdd/MusicLibrary/cape, Winter, EVO - NO MORE DEATH ULTRAFUNK (Sped Up).opus
+
+[19] The Clockworks — Mayday Mayday
+    Причина: Расхождение длительности: файл 188с vs эталон 156с ('The Clockworks - Mayday Mayday')
+    Файл: /mnt/hdd/MusicLibrary/The Clockworks - Mayday Mayday.opus
+
+[20] Kanye West — Black Skinhead
+    Причина: Расхождение длительности: файл 225с vs эталон 188с ('Kanye West - Black Skinhead')
+    Файл: /mnt/hdd/MusicLibrary/Kanye West - Black Skinhead.opus
+
+[46] Casap — AŞKIM ÇOK PARDON
+    Причина: Расхождение длительности: файл 90с vs эталон 121с ('Casap - AŞKIM ÇOK PARDON - Mega Slowed')
+    Файл: /mnt/hdd/MusicLibrary/Casap - AŞKIM ÇOK PARDON.opus
+
+[51] Die Antwoord — I Fink U Freeky
+    Причина: Расхождение длительности: файл 234с vs эталон 281с ('Die Antwoord - I Fink U Freeky')
+    Файл: /mnt/hdd/MusicLibrary/Die Antwoord - I Fink U Freeky.opus
+
+[52] Die Antwoord — Cookie Thumper!
+    Причина: Расхождение длительности: файл 338с vs эталон 200с ('Die Antwoord - Cookie Thumper!')
+    Файл: /mnt/hdd/MusicLibrary/Die Antwoord - Cookie Thumper!.opus
+
+[156] DJ BRATT — Odnogo (Sped Up)
+    Причина: Расхождение длительности: файл 574с vs эталон 123с ('DJ Bratt - Odnogo (Sped Up)')
+    Файл: /mnt/hdd/MusicLibrary/DJ BRATT - Odnogo (Sped Up).opus
+
+[300] ZOLOTO — Дома
+    Причина: Расхождение длительности: файл 151с vs эталон 190с ('Zoloto - Дома (Live in Moscow 2021)')
+    Файл: /mnt/hdd/MusicLibrary/ZOLOTO - Дома.opus
+
+[301] ZOLOTO — Грустно на афтепати
+    Причина: Расхождение длительности: файл 135с vs эталон 165с ('Zoloto - Грустно на афтепати (Live in Moscow 2021)')
+    Файл: /mnt/hdd/MusicLibrary/ZOLOTO - Грустно на афтепати.opus
+
+[340] Рубеж Веков — Пляска Дурака
+    Причина: Расхождение длительности: файл 256с vs эталон 164с ('Рубеж Веков - Пляска Дурака')
+    Файл: /mnt/hdd/MusicLibrary/Рубеж Веков - Пляска Дурака.opus
+
+[371] Daxl, Lex Digital — Never Stop
+    Причина: Несовпадение ID3-исполнителя: в тегах 'Daxl/Lizard King - // Error 404 (Remix; Lizard King Remix)'
+    Файл: /mnt/hdd/MusicLibrary/Daxl, Lex Digital - Never Stop.mp3
+
+[373] Falling In Reverse — Watch The World Burn
+    Причина: Слишком короткий (24с — возможно обрезок)
+    Файл: /mnt/hdd/MusicLibrary/Falling In Reverse - Watch The World Burn.mp3
+
+[375] Ado, Giga — Usseewa (Giga Remix)
+    Причина: Несовпадение ID3-исполнителя: в тегах 'anirap - Ado Ado Ado (De4dpool)'
+    Файл: /mnt/hdd/MusicLibrary/Ado, Giga - Usseewa (Giga Remix).mp3
+
+[401] Ваня Дмитриенко — Настоящая
+    Причина: Слишком короткий (31с — возможно обрезок)
+    Файл: /mnt/hdd/MusicLibrary/Ваня Дмитриенко - Настоящая.mp3
+
+[405] Драгни — 2020
+    Причина: Расхождение длительности: файл 241с vs эталон 168с ('Драгни - 2020')
+    Файл: /mnt/hdd/MusicLibrary/Драгни - 2020.mp3
+
+[414] WhyBaby?, LaF1ame, YOKU — Нравишься
+    Причина: Несовпадение ID3-исполнителя: в тегах 'WhyBaby?/monteblanc/fffloyd - SWAG'
+    Файл: /mnt/hdd/MusicLibrary/WhyBaby, LaF1ame, YOKU - Нравишься.mp3
+
+[420] DMON x ADONEL — Запрещено
+    Причина: Несовпадение ID3-исполнителя: в тегах 'DMON & ADONEL [mp3xa.fm] - Запрещено (Version 2.0)'
+    Файл: /mnt/hdd/MusicLibrary/DMON x ADONEL - Запрещено.mp3
+
+[418] Ravyn, KPHK, Winter, EVO — IVANA FUNK
+    Причина: Расхождение длительности: файл 159с vs эталон 116с ('RAVYN - IVANA FUNK (Slowed)')
+    Файл: /mnt/hdd/MusicLibrary/Ravyn, KPHK, Winter, EVO - IVANA FUNK.mp3
+
+[428] Oxxxymiron — Мох
+    Причина: Несовпадение ID3-исполнителя: в тегах 'Мох - Платина'
+    Файл: /mnt/hdd/MusicLibrary/Oxxxymiron - Мох.mp3
+
+[429] Carla — Bim Bam toi
+    Причина: Слишком короткий (38с — возможно обрезок)
+    Файл: /mnt/hdd/MusicLibrary/Carla - Bim Bam toi.mp3
+
+[431] Nirvana — Smells Like Teen Spirit (Butch Vig Mix)
+    Причина: Расхождение длительности: файл 215с vs эталон 299с ('Nirvana - Smells Like Teen Spirit (Butch Vig Mix)')
+    Файл: /mnt/hdd/MusicLibrary/Nirvana - Smells Like Teen Spirit (Butch Vig Mix).mp3
+
+[437] UBEL — Лидокаин
+    Причина: Расхождение длительности: файл 288с vs эталон 199с ('UBEL - Лидокаин')
+    Файл: /mnt/hdd/MusicLibrary/UBEL - Лидокаин.mp3
+
+[445] Noize MC — Светлая полоса
+    Причина: Расхождение длительности: файл 105с vs эталон 231с ('Noize MC - Светлая полоса')
+    Файл: /mnt/hdd/MusicLibrary/Noize MC - Светлая полоса.mp3
+
+[448] MORGENSHTERN — КРАСНЫЙ ФЛАГ
+    Причина: Слишком короткий (32с — возможно обрезок)
+    Файл: /mnt/hdd/MusicLibrary/MORGENSHTERN - КРАСНЫЙ ФЛАГ.mp3
+
+[452] Дайте танк (!) — М
+    Причина: Расхождение длительности: файл 200с vs эталон 244с ('Дайте танк (!) - Маленький')
+    Файл: /mnt/hdd/MusicLibrary/Дайте танк (!) - М.mp3
+
+[455] Tommy Cash — Espresso Macchiato
+    Причина: Расхождение длительности: файл 173с vs эталон 126с ('Tommy Cash - Espresso Macchiato (Remix)')
+    Файл: /mnt/hdd/MusicLibrary/Tommy Cash - Espresso Macchiato.mp3
+
+[460] Quest Pistols — Разные
+    Причина: Слишком короткий (39с — возможно обрезок)
+    Файл: /mnt/hdd/MusicLibrary/Quest Pistols - Разные.mp3
+
+[464] Полынь Folk, ГАЛЕЯ, Тульская, Baltin — Солнце встало высоко
+    Причина: Несовпадение ID3-исполнителя: в тегах 'Полынь Folk/ГАЛЕЯ/CIRXL/UNL1MET/Тульская - Погадай'
+    Файл: /mnt/hdd/MusicLibrary/Полынь Folk, ГАЛЕЯ, Тульская, Baltin - Солнце встало высоко.mp3
+
+[462] Paris Paloma — LABOUR (the cacophony)
+    Причина: Расхождение длительности: файл 149с vs эталон 237с ('Paris Paloma - labour')
+    Файл: /mnt/hdd/MusicLibrary/Paris Paloma - LABOUR (the cacophony).mp3
+
+[466] Yb Wasg'ood, Ariis, MC PR — LUNA BALA (Slowed)
+    Причина: Расхождение длительности: файл 90с vs эталон 125с ('Yb Wasg'ood - LUNA BALA (Slowed)')
+    Файл: /mnt/hdd/MusicLibrary/Yb Wasg'ood, Ariis, MC PR - LUNA BALA (Slowed).mp3
+
+[482] Daybe, ГЛЕБАС — ОУ ЕС
+    Причина: Несовпадение ID3-исполнителя: в тегах 'daybe feat. ГЛЕБАС - ОУ ЕС'
+    Файл: /mnt/hdd/MusicLibrary/Daybe, ГЛЕБАС - ОУ ЕС.mp3
+
+[481] Константин Меладзе — Не пугайся, детка
+    Причина: Расхождение длительности: файл 144с vs эталон 215с ('Константин Меладзе - Не пугайся, детка')
+    Файл: /mnt/hdd/MusicLibrary/Константин Меладзе - Не пугайся, детка.mp3
+
+[485] Nomy — Cocaine
+    Причина: Расхождение длительности: файл 185с vs эталон 251с ('Nomy - Cocaine')
+    Файл: /mnt/hdd/MusicLibrary/Nomy - Cocaine.mp3
+
+[493] Sofia Reyes, Darell, Lalo Ebratt — Échalo Pa' Ca
+    Причина: Несовпадение ID3-исполнителя: в тегах 'Sofia Reyes/Lalo Ebratt/Darell - Échalo Pa' Ca'
+    Файл: /mnt/hdd/MusicLibrary/Sofia Reyes, Darell, Lalo Ebratt - Échalo Pa' Ca.mp3
+
+[488] MORAXKILL, phonk killazz — BACHI BACHI (Slowed + Reverb)
+    Причина: Расхождение длительности: файл 177с vs эталон 108с ('MORAXKILL - BACHI BACHI (Slowed + Reverb)')
+    Файл: /mnt/hdd/MusicLibrary/MORAXKILL, phonk killazz - BACHI BACHI (Slowed + Reverb).mp3
+
+[495] BAbyBoi, Таня Терешина — Обломки чувств (Remix)
+    Причина: Несовпадение ID3-исполнителя: в тегах 'BAbyBoi/TERESHINA - Обломки чувств (Remix)'
+    Файл: /mnt/hdd/MusicLibrary/BAbyBoi, Таня Терешина - Обломки чувств (Remix).mp3
+
+[507] Die Antwoord, G.O.D. — I FINK YOU FREEKY (GOD'S DEATH TRAP REMIX)
+    Причина: Расхождение длительности: файл 470с vs эталон 196с ('Die Antwoord - I FINK YOU FREEKY (GOD'S DEATH TRAP REMIX)')
+    Файл: /mnt/hdd/MusicLibrary/Die Antwoord, G.O.D. - I FINK YOU FREEKY (GOD'S DEATH TRAP REMIX).mp3
+
+[510] GS O Rei do Beat, MC PR, Mc Magrinho — Passarinho Que Som É Esse (Brega Funk)
+    Причина: Расхождение длительности: файл 166с vs эталон 135с ('GS O Rei do Beat - Passarinho Que Som É Esse (Brega Funk)')
+    Файл: /mnt/hdd/MusicLibrary/GS O Rei do Beat, MC PR, Mc Magrinho - Passarinho Que Som É Esse (Brega Funk).mp3
+
+[531] N1NT3ND0 — Ламбада
+    Причина: Несовпадение ID3-исполнителя: в тегах 'N1NTENDO - Ламбада'
+    Файл: /mnt/hdd/MusicLibrary/N1NT3ND0 - Ламбада.mp3
+
+[540] mzlff, BOOKER — ящики
+    Причина: Слишком короткий (33с — возможно обрезок)
+    Файл: /mnt/hdd/MusicLibrary/mzlff, BOOKER - ящики.mp3
+
+[558] MORGENSHTERN, Артур Садыков — ICE (ROCK REMIX; feat. MORGENSHTERN)
+    Причина: Несовпадение ID3-исполнителя: в тегах '﻿MORGENSHTERN / Витя АК / Артур Садыков - ﻿РАТАТАТА'
+    Файл: /mnt/hdd/MusicLibrary/MORGENSHTERN, Артур Садыков - ICE (ROCK REMIX; feat. MORGENSHTERN).mp3
+
+[555] Animal ДжаZ — Чувства
+    Причина: Расхождение длительности: файл 220с vs эталон 161с ('Animal ДжаZ - Чувства (Bonus track)')
+    Файл: /mnt/hdd/MusicLibrary/Animal ДжаZ - Чувства.mp3
+
+[565] Disturbed — Down with the Sickness
+    Причина: Слишком короткий (40с — возможно обрезок)
+    Файл: /mnt/hdd/MusicLibrary/Disturbed - Down with the Sickness.mp3
+
+[567] Ashnikko, Arcane, League of Legends — Paint The Town Blue (from the series Arcane League of Legends)
+    Причина: Несовпадение ID3-исполнителя: в тегах 'TRISHA - Ashnikko - Paint The Town Blue (Arcane League of Legends)'
+    Файл: /mnt/hdd/MusicLibrary/Ashnikko, Arcane, League of Legends - Paint The Town Blue (from the series Arcane League of Legends).mp3
+
+[574] Cardi B, Megan Thee Stallion — WAP
+    Причина: Расхождение длительности: файл 243с vs эталон 187с ('Cardi B - WAP (feat. Megan Thee Stallion)')
+    Файл: /mnt/hdd/MusicLibrary/Cardi B, Megan Thee Stallion - WAP.mp3
+
+[582] Green Apelsin — Станцую на твоей могиле
+    Причина: Слишком короткий (40с — возможно обрезок)
+    Файл: /mnt/hdd/MusicLibrary/Green Apelsin - Станцую на твоей могиле.mp3
+
+[586] КлоуКома — Уширо (prod. by FREETYPOOL, PROOVY)
+    Причина: Слишком короткий (16с — возможно обрезок)
+    Файл: /mnt/hdd/MusicLibrary/КлоуКома - Уширо (prod. by FREETYPOOL, PROOVY).mp3
+
+[579] Shimodo — Пост-панк
+    Причина: Расхождение длительности: файл 283с vs эталон 186с ('Shimodo - Пост-панк')
+    Файл: /mnt/hdd/MusicLibrary/Shimodo - Пост-панк.mp3
+
+[602] DR MØB, ZODIVK — Ainsi Bas La Vida Funk (Slowed)
+    Причина: Расхождение длительности: файл 95с vs эталон 122с ('DR MØB - Ainsi Bas La Vida Funk (Super Slowed)')
+    Файл: /mnt/hdd/MusicLibrary/DR MØB, ZODIVK - Ainsi Bas La Vida Funk (Slowed).mp3
+
+[611] КОСТИ — Танцую и пью
+    Причина: Несовпадение ID3-исполнителя: в тегах 'G.O.N.G. - Kosti'
+    Файл: /mnt/hdd/MusicLibrary/КОСТИ - Танцую и пью.mp3
+
+[616] Hollywood Undead — Everywhere I Go (Castle Renholdёr Mix)
+    Причина: Слишком короткий (35с — возможно обрезок)
+    Файл: /mnt/hdd/MusicLibrary/Hollywood Undead - Everywhere I Go (Castle Renholdёr Mix).mp3
+
+[609] FIZICA, ANTARCTIC — Готэм
+    Причина: Расхождение длительности: файл 253с vs эталон 218с ('FIZICA - Готэм')
+    Файл: /mnt/hdd/MusicLibrary/FIZICA, ANTARCTIC - Готэм.mp3
+
+[626] EVEN CUTE, НАВЕРНОЕ ПОЭТ, ЯКОРЪ, derzko69, ZODIVK, Y3LLAVISION — RUSSIAN SOUL
+    Причина: Несовпадение ID3-исполнителя: в тегах 'EVEN CUTE/ЯКОРЪ/НАВЕРНОЕ ПОЭТ/derzko69 - Welcome to Moscow'
+    Файл: /mnt/hdd/MusicLibrary/EVEN CUTE, НАВЕРНОЕ ПОЭТ, ЯКОРЪ, derzko69, ZODIVK, Y3LLAVISION - RUSSIAN SOUL.mp3
+
+[630] Imagine Dragons — Believer
+    Причина: Слишком короткий (30с — возможно обрезок)
+    Файл: /mnt/hdd/MusicLibrary/Imagine Dragons - Believer.mp3
+
+[634] Adele — Rolling in the Deep
+    Причина: Слишком короткий (26с — возможно обрезок)
+    Файл: /mnt/hdd/MusicLibrary/Adele - Rolling in the Deep.mp3
+
+[642] SCIRENA, A.V.G — Под лунным светом
+    Причина: Слишком короткий (34с — возможно обрезок)
+    Файл: /mnt/hdd/MusicLibrary/SCIRENA, A.V.G - Под лунным светом.mp3
+
+[644] Naked 'Round the Block — Around the World (La La La La La) (Radio Version)
+    Причина: Несовпадение ID3-исполнителя: в тегах 'Metallica vs ATC - Around the world'
+    Файл: /mnt/hdd/MusicLibrary/Naked 'Round the Block - Around the World (La La La La La) (Radio Version).mp3
+
+[652] НАВЕРНОЕ ПОЭТ, EVEN CUTE, ЯКОРЪ, derzko69 — РУССКАЯ ДУША (SPEED UP) (PROD. BY КОЛЛАПС, ЗВЕНО)
+    Причина: Несовпадение ID3-исполнителя: в тегах 'EVEN CUTE/ЯКОРЪ/НАВЕРНОЕ ПОЭТ/derzko69 - Welcome to Moscow'
+    Файл: /mnt/hdd/MusicLibrary/НАВЕРНОЕ ПОЭТ, EVEN CUTE, ЯКОРЪ, derzko69 - РУССКАЯ ДУША (SPEED UP) (PROD. BY КОЛЛАПС, ЗВЕНО).mp3
+
+[662] НАВЕРНОЕ ПОЭТ, ЯКОРЪ, EVEN CUTE, Ernest Merkel — ДА, Я РУССКИЙ
+    Причина: Слишком короткий (15с — возможно обрезок)
+    Файл: /mnt/hdd/MusicLibrary/НАВЕРНОЕ ПОЭТ, ЯКОРЪ, EVEN CUTE, Ernest Merkel - ДА, Я РУССКИЙ.mp3
+
+[667] НАВЕРНОЕ ПОЭТ, EVEN CUTE, ЯКОРЪ, derzko69 — РУССКАЯ ДУША (PROD. BY КОЛЛАПС, ЗВЕНО)
+    Причина: Несовпадение ID3-исполнителя: в тегах 'EVEN CUTE/ЯКОРЪ/НАВЕРНОЕ ПОЭТ/derzko69 - Welcome to Moscow'
+    Файл: /mnt/hdd/MusicLibrary/НАВЕРНОЕ ПОЭТ, EVEN CUTE, ЯКОРЪ, derzko69 - РУССКАЯ ДУША (PROD. BY КОЛЛАПС, ЗВЕНО).mp3
+
+[672] S-VOX, Елена Чепина — Чёрная луна
+    Причина: Несовпадение ID3-исполнителя: в тегах 'S-VOX feat. Елена Чепина [mp3xa.cc] - Черная Луна'
+    Файл: /mnt/hdd/MusicLibrary/S-VOX, Елена Чепина - Чёрная луна.mp3
+
+[692] TRASHXRL — ORQUESTRA MALDITA
+    Причина: Расхождение длительности: файл 119с vs эталон 149с ('TRASHXRL - Orquestra Maldita (Slowed+reverb)')
+    Файл: /mnt/hdd/MusicLibrary/TRASHXRL - ORQUESTRA MALDITA.mp3
+
+[696] F4st — Carol of the Bells (Sped Up)
+    Причина: Расхождение длительности: файл 272с vs эталон 142с ('F4ST - Carol of the Bells (Sped Up)')
+    Файл: /mnt/hdd/MusicLibrary/F4st - Carol of the Bells (Sped Up).mp3
+
+[706] Animal ДжаZ — Три полоски
+    Причина: Расхождение длительности: файл 468с vs эталон 263с ('Animal ДжаZ - Три полоски')
+    Файл: /mnt/hdd/MusicLibrary/Animal ДжаZ - Три полоски.mp3
+
+[713] Агата Кристи — Как на войне
+    Причина: Расхождение длительности: файл 330с vs эталон 246с ('Агата Кристи - Как на войне')
+    Файл: /mnt/hdd/MusicLibrary/Агата Кристи - Как на войне.mp3
+
+[720] MORAXKILL, phonk killazz — BACHI BACHI
+    Причина: Расхождение длительности: файл 177с vs эталон 108с ('MORAXKILL - BACHI BACHI (Slowed + Reverb)')
+    Файл: /mnt/hdd/MusicLibrary/MORAXKILL, phonk killazz - BACHI BACHI.mp3
+
+[730] Bear Grillz — Happy and You Know It
+    Причина: Расхождение длительности: файл 198с vs эталон 120с ('Bear Grillz - Happy and You Know It')
+    Файл: /mnt/hdd/MusicLibrary/Bear Grillz - Happy and You Know It.mp3
+
+[765] J Balvin, Willy William — Mi Gente
+    Причина: Слишком короткий (37с — возможно обрезок)
+    Файл: /mnt/hdd/MusicLibrary/J Balvin, Willy William - Mi Gente.mp3
+
+[775] Дайте танк (!) — Ария лося
+    Причина: Слишком короткий (30с — возможно обрезок)
+    Файл: /mnt/hdd/MusicLibrary/Дайте танк (!) - Ария лося.mp3
+
+[789] Yves V, Axel Cooper, Shanguy — Dernière Danse
+    Причина: Несовпадение ID3-исполнителя: в тегах 'Yves V/Shanguy/Axel Cooper - Dernière Danse'
+    Файл: /mnt/hdd/MusicLibrary/Yves V, Axel Cooper, Shanguy - Dernière Danse.mp3
+
+[794] Sorry Jesus, МОСКАЛЬ, Стас Фитиль — п%хуйчтоподумают
+    Причина: Несовпадение ID3-исполнителя: в тегах 'Лигалайз + П-13 - П-п-п!'
+    Файл: /mnt/hdd/MusicLibrary/Sorry Jesus, МОСКАЛЬ, Стас Фитиль - п%хуйчтоподумают.mp3
+
+[817] Macklemore, Wänz — Thrift Shop (feat. Wanz)
+    Причина: Слишком короткий (33с — возможно обрезок)
+    Файл: /mnt/hdd/MusicLibrary/Macklemore, Wänz - Thrift Shop (feat. Wanz).mp3
+
+[833] EGOPIUM — Petrunko
+    Причина: Слишком короткий (34с — возможно обрезок)
+    Файл: /mnt/hdd/MusicLibrary/EGOPIUM - Petrunko.mp3
+
+[834] Andrius Klimka, Shuma — Waffentrager
+    Причина: Несовпадение ID3-исполнителя: в тегах 'Andrius Klimka/World of Tanks/Shuma/Andrey Kulik - Return of the Waffenträger (From "World of Tanks")'
+    Файл: /mnt/hdd/MusicLibrary/Andrius Klimka, Shuma - Waffentrager.mp3
+
+[831] Макс Корж — Жить в кайф
+    Причина: Расхождение длительности: файл 307с vs эталон 174с ('Макс Корж - Жить в кайф')
+    Файл: /mnt/hdd/MusicLibrary/Макс Корж - Жить в кайф.mp3
+
+[841] Nirvana — Smells Like Teen Spirit
+    Причина: Расхождение длительности: файл 215с vs эталон 301с ('Nirvana - Smells Like Teen Spirit')
+    Файл: /mnt/hdd/MusicLibrary/Nirvana - Smells Like Teen Spirit.mp3
+
+[843] Teriyaki Boyz — Tokyo Drift (Fast & Furious) (From "The Fast And The Furious: Tokyo Drift" Soundtrack)
+    Причина: Расхождение длительности: файл 198с vs эталон 252с ('Teriyaki Boyz - Tokyo Drift (Fast & Furious) (From "The Fast And The Furious: Tokyo Drift" Soundtrack)')
+    Файл: /mnt/hdd/MusicLibrary/Teriyaki Boyz - Tokyo Drift (Fast & Furious) (From The Fast And The Furious Tokyo Drift Soundtrack).mp3
+
+[858] Asper X, Гарри Топор — Пей, лечись, люби
+    Причина: Несовпадение ID3-исполнителя: в тегах 'Asper X feat. Гарри Топор [mp3xa.cc] - Пей, Лечись, Люби'
+    Файл: /mnt/hdd/MusicLibrary/Asper X, Гарри Топор - Пей, лечись, люби.mp3
+
+[864] Бонд с кнопкой — Декаданс
+    Причина: Расхождение длительности: файл 152с vs эталон 182с ('Бонд с кнопкой - Декаданс')
+    Файл: /mnt/hdd/MusicLibrary/Бонд с кнопкой - Декаданс.mp3
+
+[880] Oxxxymiron — МИР ГОРИТ
+    Причина: Несовпадение ID3-исполнителя: в тегах 'Skrizhali - Мир в твоих глазах'
+    Файл: /mnt/hdd/MusicLibrary/Oxxxymiron - МИР ГОРИТ.mp3
+
+[890] MORGENSHTERN, Артур Садыков — НОВЫЙ МЕРИН (ROCK REMIX)
+    Причина: Несовпадение ID3-исполнителя: в тегах '﻿MORGENSHTERN / Витя АК / Артур Садыков - ﻿РАТАТАТА'
+    Файл: /mnt/hdd/MusicLibrary/MORGENSHTERN, Артур Садыков - НОВЫЙ МЕРИН (ROCK REMIX).mp3
+
+[893] MORGENSHTERN, Артур Садыков — ОНА - ОНО (ROCK REMIX)
+    Причина: Несовпадение ID3-исполнителя: в тегах '﻿MORGENSHTERN / Витя АК / Артур Садыков - ﻿РАТАТАТА'
+    Файл: /mnt/hdd/MusicLibrary/MORGENSHTERN, Артур Садыков - ОНА - ОНО (ROCK REMIX).mp3
+
+[913] Ляпис Трубецкой — Капитал (Noize MC Remix)
+    Причина: Несовпадение ID3-исполнителя: в тегах 'Message Through Motion - Panic'
+    Файл: /mnt/hdd/MusicLibrary/Ляпис Трубецкой - Капитал (Noize MC Remix).mp3
+
+[918] The S.P.Joy — Good Golly
+    Причина: Несовпадение ID3-исполнителя: в тегах 'Simons/Joey Diggs Jr./Tamika Tyan/Dori Blake/Ivy Marie/Caroline Joy - Deep Dwon 23 (Choir Version by H, F, P, J, S, W, R, T, G - Simons; feat. Joey Diggs Jr. Tamika Tyan, Dori Blake, Ivy Marie, Caroline Joy, Chandler Mogel, John Riesen, Nathan Walton, Chris Divine)'
+    Файл: /mnt/hdd/MusicLibrary/The S.P.Joy - Good Golly.mp3
+
+[943] Oxxxymiron — Сделано в России
+    Причина: Несовпадение ID3-исполнителя: в тегах 'Gorky Park - Ñäåëàíî â Ðîññèè'
+    Файл: /mnt/hdd/MusicLibrary/Oxxxymiron - Сделано в России.mp3
+
+[953] Liaze, Equal — 2003
+    Причина: Несовпадение ID3-исполнителя: в тегах 'equal & Liaze - 2003'
+    Файл: /mnt/hdd/MusicLibrary/Liaze, Equal - 2003.mp3
+
+[954] ANIKV, SALUKI — Огни
+    Причина: Слишком короткий (39с — возможно обрезок)
+    Файл: /mnt/hdd/MusicLibrary/ANIKV, SALUKI - Огни.mp3
+
+[949] R.A.SVET, TMNV — Не сойти с ума
+    Причина: Расхождение длительности: файл 130с vs эталон 159с ('R.A.SVET - Не сойти с ума')
+    Файл: /mnt/hdd/MusicLibrary/R.A.SVET, TMNV - Не сойти с ума.mp3
+
+[969] Oxxxymiron — Лифт
+    Причина: Несовпадение ID3-исполнителя: в тегах 'Vnuk - Лифт (при уч. Mono, Dr. Up & 4atty a.k.a. Tilla)'
+    Файл: /mnt/hdd/MusicLibrary/Oxxxymiron - Лифт.mp3
+
+[970] UNSEEN TIGER — Цирк
+    Причина: Расхождение длительности: файл 247с vs эталон 176с ('Unseen Tiger - Цирк')
+    Файл: /mnt/hdd/MusicLibrary/UNSEEN TIGER - Цирк.mp3
+
+[974] League of Legends — Jinx, the Loose Cannon (From League of Legends: Season 3)
+    Причина: Расхождение длительности: файл 117с vs эталон 154с ('League of Legends - Jinx, the Loose Cannon (From League of Legends: Season 3)')
+    Файл: /mnt/hdd/MusicLibrary/League of Legends - Jinx, the Loose Cannon (From League of Legends Season 3).mp3
+
+[1010] Serj Tankian — Sky Is Over
+    Причина: Расхождение длительности: файл 104с vs эталон 167с ('Serj Tankian - Sky Is Over (Live)')
+    Файл: /mnt/hdd/MusicLibrary/Serj Tankian - A Simple Question.mp3
+
+[1011] Serj Tankian — Empty Walls
+    Причина: Расхождение длительности: файл 143с vs эталон 232с ('Serj Tankian - Empty Walls (Live)')
+    Файл: /mnt/hdd/MusicLibrary/Serj Tankian - Electric Dreams.mp3
+
+[1024] Geoffplaysguitar, Алла Пугачёва, Atomic Heart — Arlekino (Geoffrey Day Remix)
+    Причина: Несовпадение ID3-исполнителя: в тегах 'Alex Terrible/Geoffplaysguitar/Atomic Heart - Arlekino'
+    Файл: /mnt/hdd/MusicLibrary/Geoffplaysguitar - Arlekino (Geoffrey Day Remix).mp3
+
+[1053] Anacondaz — Жду чуда
+    Причина: Расхождение длительности: файл 164с vs эталон 214с ('Anacondaz - Жду чуда')
+    Файл: /mnt/hdd/MusicLibrary/Anacondaz - Гуд-трип.mp3
+
+[1081] ephemeral, pyrokinesis — Карусель
+    Причина: Несовпадение ID3-исполнителя: в тегах 'море лун/pyrokinesis - Карусель'
+    Файл: /mnt/hdd/MusicLibrary/море лун, pyrokinesis - Карусель.mp3
+
+[1099] Gorillaz, De La Soul — Feel Good Inc.
+    Причина: Несовпадение ID3-исполнителя: в тегах 'Dj Tahan - Gorillaz - Feel good inc'
+    Файл: /mnt/hdd/MusicLibrary/Gorillaz - Feel Good Inc..mp3
+
+[1158] ЩЕНКИ — Уходи если хочешь (Speed Up)
+    Причина: Расхождение длительности: файл 159с vs эталон 120с ('ЩЕНКИ - Уходи если хочешь (Speed Up)')
+    Файл: /mnt/hdd/MusicLibrary/ЩЕНКИ - Уходи, если хочешь.mp3
+
+[1173] MVDNES, Dahako — REQUIEM
+    Причина: Расхождение длительности: файл 114с vs эталон 143с ('Dahako - REQUIEM (Slowed + Reverb)')
+    Файл: /mnt/hdd/MusicLibrary/MVDNES - REQUIEM.mp3
+
+[1270] Anacondaz, Pivovarov — Хаос (hard version)
+    Причина: Несовпадение ID3-исполнителя: в тегах 'Anacondaz feat. Артём Пивоваров - Хаос'
+    Файл: /mnt/hdd/MusicLibrary/Anacondaz - Хаос [Hard Version] (feat. PIVOVAROV).mp3
+
+[1324] мятный крикет — Пережить
+    Причина: Расхождение длительности: файл 180с vs эталон 140с ('мятный крикет - Пережить')
+    Файл: /mnt/hdd/MusicLibrary/мятный крикет - Пережил (Я так не хотел).mp3
+
+[1325] Эвгенол — Художник
+    Причина: Расхождение длительности: файл 179с vs эталон 121с ('Эвгенол - Художник')
+    Файл: /mnt/hdd/MusicLibrary/Эвгенол - Дурак.mp3
+
+[1448] Ляпис Трубецкой — Шут
+    Причина: Несовпадение ID3-исполнителя: в тегах 'Lyapis Trubetskoy - 07 - Shut'
+    Файл: /mnt/hdd/MusicLibrary/Ляпис Трубецкой - Шут.mp3
+
+[1493] Lumen — Далеко
+    Причина: Несовпадение ID3-исполнителя: в тегах 'Любимый человек - Борис Моисеев'
+    Файл: /mnt/hdd/MusicLibrary/Lumen - Далеко.mp3
+
+[1503] Lumen — TV No More
+    Причина: Расхождение длительности: файл 202с vs эталон 235с ('Lumen - TV No More (Live)')
+    Файл: /mnt/hdd/MusicLibrary/Lumen - TV No More.mp3
+
+[1498] Lumen — F... Off!
+    Причина: Расхождение длительности: файл 134с vs эталон 231с ('Lumen - F.. Off (Live)')
+    Файл: /mnt/hdd/MusicLibrary/Lumen - F....K off!!!.mp3
+
+[1523] Мёртвые Дельфины — Вампиры
+    Причина: Несовпадение ID3-исполнителя: в тегах 'Мертвые дельфины - Вампиры'
+    Файл: /mnt/hdd/MusicLibrary/Мёртвые Дельфины - Вампиры.mp3
+
+[1540] [AMATORY] — Первый
+    Причина: Несовпадение ID3-исполнителя: в тегах '1.Kla$ - Я тебя никому не отдам (Gipsydance)'
+    Файл: /mnt/hdd/MusicLibrary/1.Kla$ - Я тебя никому не отдам (Gipsydance).mp3
+
+[1578] Fatal-M, Sagath — Вылетают зубы
+    Причина: Несовпадение ID3-исполнителя: в тегах 'Sagath/Fatal-M - Вылетают зубы'
+    Файл: /mnt/hdd/MusicLibrary/Sagath - Вылетают зубы.mp3
+
+[1606] Disturbed — Decadence (из игры Need for Speed: Most Wanted)
+    Причина: Несовпадение ID3-исполнителя: в тегах 'Distrubed - Decadance'
+    Файл: /mnt/hdd/MusicLibrary/Disturbed - Decadence.mp3
+
+[1614] Animal ДжаZ, [AMATORY] — Три полоски
+    Причина: Несовпадение ID3-исполнителя: в тегах 'Animal Jazz  Minusovki.MpTri.Net - Три полоски Minusovki.MpTri.Net'
+    Файл: /mnt/hdd/MusicLibrary/Animal Джаz - Три полоски.mp3
+
+[1655] Benny Benassi — Satisfaction (Isak Original)
+    Причина: Расхождение длительности: файл 143с vs эталон 286с ('Benny Benassi - Satisfaction (Isak Original Extended)')
+    Файл: /mnt/hdd/MusicLibrary/Benny Benassi - Satisfaction (Uk Radio Edit).mp3
+
+[1686] PAIN — Shut Your Mouth
+    Причина: Расхождение длительности: файл 205с vs эталон 149с ('PAIN - Shut Your Mouth')
+    Файл: /mnt/hdd/MusicLibrary/PAIN - Shut Your Mouth.mp3
+
+[1691] Дельфин — Я люблю людей
+    Причина: Несовпадение ID3-исполнителя: в тегах 'Dolphin - Я люблю людей'
+    Файл: /mnt/hdd/MusicLibrary/Дельфин - Я люблю людей.mp3
+
+[1708] Animal ДжаZ — Три полоски (Remastered)
+    Причина: Несовпадение ID3-исполнителя: в тегах 'Animal Jazz  Minusovki.MpTri.Net - Три полоски Minusovki.MpTri.Net'
+    Файл: /mnt/hdd/MusicLibrary/Animal Джаz - Три полоски.mp3
+
+[1712] Sabaton — The Attack Of The Dead Men
+    Причина: Расхождение длительности: файл 235с vs эталон 386с ('Sabaton - The Attack Of The Dead Men (Live in Prague, 2020)')
+    Файл: /mnt/hdd/MusicLibrary/Sabaton - The Attack of the Dead Men.mp3
+
+[1748] PALC, CL1VA — Тараканы
+    Причина: Несовпадение ID3-исполнителя: в тегах 'PALC/Fэrctak - Тараканы'
+    Файл: /mnt/hdd/MusicLibrary/PALC - Тараканы.mp3
+
+[1780] Sum 41 — Still Waiting
+    Причина: Несовпадение ID3-исполнителя: в тегах 'Rammstein - Sum 41 / Still Waiting'
+    Файл: /mnt/hdd/MusicLibrary/Sum 41 - Still Waiting.mp3
+
+[1784] Алексей Понамарев — А мы не ангелы, парень
+    Причина: Несовпадение ID3-исполнителя: в тегах 'Алексей Понамарёв - А мы не ангелы, парень'
+    Файл: /mnt/hdd/MusicLibrary/Алексей Понамарёв - А мы не ангелы, парень.mp3
+
+[1815] Gorillaz, Jamie Hewlett, De La Soul — Feel Good Inc. (Single Edit)
+    Причина: Несовпадение ID3-исполнителя: в тегах 'Dj Tahan - Gorillaz - Feel good inc'
+    Файл: /mnt/hdd/MusicLibrary/Gorillaz - Feel Good Inc..mp3
+
+[1841] The Offspring — You're Gonna Go Far, Kid
+    Причина: Расхождение длительности: файл 232с vs эталон 178с ('The Offspring - You're Gonna Go Far, Kid')
+    Файл: /mnt/hdd/MusicLibrary/The Offspring - Gotta Get Away.mp3
+
+[1846] Буерак — Культ тела
+    Причина: Расхождение длительности: файл 160с vs эталон 200с ('Буерак - Культ тела')
+    Файл: /mnt/hdd/MusicLibrary/Буерак - Культ тела.mp3
+
+[1858] Буерак — Неважно
+    Причина: Расхождение длительности: файл 151с vs эталон 194с ('Буерак - Неважно')
+    Файл: /mnt/hdd/MusicLibrary/Буерак - Неважно.mp3
+
+[9389] Моргенштерн — Белый шум
+    Причина: Слишком короткий (41с — возможно обрезок)
+    Файл: /mnt/hdd/MusicLibrary/Моргенштерн - Белый шум.mp3
+

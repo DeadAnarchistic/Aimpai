@@ -31,6 +31,7 @@ class TrackSyncItem(BaseModel):
     title: str
     file_name: str
     file_size: int
+    mtime: int = 0
     taste_weight: float
     play_count: int
     embedding_b64: Optional[str] = None
@@ -95,7 +96,7 @@ def get_sync_manifest():
                 artist=artist,
                 title=title,
                 file_name=p.name,
-                file_size=p.stat().st_size,
+                file_size=p.stat().st_size, mtime=int(p.stat().st_mtime),
                 taste_weight=float(weight if weight is not None else 1.0),
                 play_count=int(pcount or 0),
                 embedding_b64=_encode_blob(emb_blob), cover_url=cov_url or "",
@@ -109,7 +110,7 @@ def get_sync_manifest():
         if p and _is_safe_audio_path(p):
             tracks.append(TrackSyncItem(
                 id=TEMP_ID_OFFSET + tid, artist=artist or "AI Wave", title=title or p.stem,
-                file_name=p.name, file_size=p.stat().st_size, taste_weight=float(score or 0.9), play_count=0, embedding_b64=None
+                file_name=p.name, file_size=p.stat().st_size, mtime=int(p.stat().st_mtime), taste_weight=float(score or 0.9), play_count=0, embedding_b64=None
             ))
 
     cur.execute("SELECT artist, title, embedding FROM disliked_tracks")

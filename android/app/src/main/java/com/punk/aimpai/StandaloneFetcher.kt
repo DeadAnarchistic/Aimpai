@@ -6,51 +6,78 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
 import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
 object StandaloneFetcher {
     private val URL_CACHE = mutableMapOf<String, String>()
+    private const val UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
 
-    fun searchStandalone(client: OkHttpClient, query: String): List<OnlineSearchItem> {
+    fun registerUrl(artist: String, title: String, url: String) {
+        URL_CACHE["${artist.lowercase()}|${title.lowercase()}"] = url
+    }
+
+    private fun fastClient(c: OkHttpClient) = c.newBuilder()
+        .connectTimeout(6000, TimeUnit.MILLISECONDS)
+        .readTimeout(15000, TimeUnit.MILLISECONDS)
+        .followRedirects(true).build()
+
+    fun searchFullMp3(client: OkHttpClient, query: String): List<OnlineSearchItem> {
         val q = query.trim()
         if (q.isEmpty()) return emptyList()
+        val fc = fastClient(client)
         val enc = URLEncoder.encode(q, "UTF-8")
         val out = mutableListOf<OnlineSearchItem>()
-
-        // 1. Поиск полных MP3 через Hitmotop
+        val baseHost = "https://" + "rus." + "hitmotop" + ".com"
         try {
-            val host = listOf("https://", "rus.", "hitmotop", ".com/search?q=", enc).joinToString("")
-            val req = Request.Builder().url(host)
-                .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36").build()
-            val html = client.newCall(req).execute().use { if (it.isSuccessful) it.body?.string() else null } ?: ""
-            val rx = Regex("""data-musmeta='(\{[^']+\})'""")
-            for (m in rx.findAll(html).take(18)) {
+            val req = Request.Builder()
+                .url("$baseHost/search?q=$enc")
+                .header("User-Agent", UA)
+                .header("Referer", "$baseHost/")
+                .header("Accept", "text/html,application/xhtml+xml")
+                .build()
+            val html = fc.newCall(req).execute().use { if (it.isSuccessful) it.body?.string() else null } ?: ""
+            val metaRx = Regex("""data-musmeta='(\{[^']+\})'""")
+            val fullLinks = Regex("""href="(/get/music/[^"]+\.mp3)"""").findAll(html).map { it.groupValues[1] }.toList()
+            for ((idx, m) in metaRx.findAll(html).take(25).withIndex()) {
                 val obj = JSONObject(m.groupValues[1])
                 val art = obj.optString("artist").trim()
                 val tit = obj.optString("title").trim()
-                val mp3 = obj.optString("url").trim()
-                if (art.isNotEmpty() && tit.isNotEmpty() && mp3.startsWith("http")) {
+                var mp3 = obj.optString("url").replace("\\/", "/").trim()
+                if (mp3.contains("/get/cuts/") || !mp3.endsWith(".mp3")) {
+                    val idDigits = Regex("(\\d{6,})").find(obj.optString("id"))?.groupValues?.get(1)
+                    mp3 = fullLinks.firstOrNull { idDigits != null && it.contains(idDigits) } ?: fullLinks.getOrNull(idx) ?: mp3
+                }
+                if (mp3.startsWith("/")) mp3 = baseHost + mp3
+                if (art.isNotEmpty() && tit.isNotEmpty() && mp3.startsWith("http") && !mp3.contains("/get/cuts/")) {
                     URL_CACHE["${art.lowercase()}|${tit.lowercase()}"] = mp3
-                    out.add(OnlineSearchItem(art, tit, "MP3 • Сеть"))
+                    out.add(OnlineSearchItem(art, tit, "MP3 • Полный"))
                 }
             }
         } catch (_: Exception) {}
+        return out.distinctBy { "${it.artist.lowercase()}|${it.title.lowercase()}" }
+    }
 
-        if (out.isNotEmpty()) return out.distinctBy { "${it.artist.lowercase()}|${it.title.lowercase()}" }
-
-        // 2. Фолбэк через iTunes Search API (превью 30 сек)
+    fun searchStandalone(client: OkHttpClient, query: String): List<OnlineSearchItem> {
+        val full = searchFullMp3(client, query)
+        if (full.isNotEmpty()) return full
+        val q = query.trim()
+        if (q.isEmpty()) return emptyList()
+        val fc = fastClient(client)
+        val enc = URLEncoder.encode(q, "UTF-8")
+        val out = mutableListOf<OnlineSearchItem>()
+        val itunesHost = "itunes." + "apple.com"
         try {
-            val api = listOf("https://", "https://apple.com", "/search?term=", enc, "&media=music&limit=15").joinToString("")
-            val body = client.newCall(Request.Builder().url(api).build()).execute().use { if (it.isSuccessful) it.body?.string() else null } ?: ""
+            val url = "https://$itunesHost/search?term=$enc&media=music&entity=song&limit=15"
+            val body = fc.newCall(Request.Builder().url(url).header("User-Agent", UA).build())
+                .execute().use { if (it.isSuccessful) it.body?.string() else null } ?: ""
             val arr = JSONObject(body).optJSONArray("results") ?: return emptyList()
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
-                val art = o.optString("artistName").trim()
-                val tit = o.optString("trackName").trim()
-                val prev = o.optString("previewUrl").trim()
+                val art = o.optString("artistName").trim(); val tit = o.optString("trackName").trim(); val prev = o.optString("previewUrl").trim()
                 if (art.isNotEmpty() && tit.isNotEmpty() && prev.startsWith("http")) {
                     URL_CACHE["${art.lowercase()}|${tit.lowercase()}"] = prev
-                    out.add(OnlineSearchItem(art, tit, "Превью • iTunes"))
+                    out.add(OnlineSearchItem(art, tit, "Превью • 30с"))
                 }
             }
         } catch (_: Exception) {}
@@ -65,17 +92,19 @@ object StandaloneFetcher {
         val ext = if (audioUrl.contains(".m4a")) "m4a" else "mp3"
         val fileName = "standalone_${vid}.$ext"
         val outFile = File(cacheDir, fileName)
-
+        val fc = fastClient(client)
+        val baseHost = "https://" + "rus." + "hitmotop" + ".com/"
         try {
-            val req = Request.Builder().url(audioUrl).header("User-Agent", "Mozilla/5.0").build()
-            client.newCall(req).execute().use { resp ->
+            val req = Request.Builder().url(audioUrl).header("User-Agent", UA).header("Referer", baseHost + "search?q=" + URLEncoder.encode(item.artist, "UTF-8")).build()
+            fc.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null
                 resp.body?.byteStream()?.use { inp -> outFile.outputStream().use { out -> inp.copyTo(out) } }
             }
-            if (!outFile.exists() || outFile.length() < 8000L) return null
+            if (!outFile.exists() || outFile.length() < 45_000L) { outFile.delete(); return null }
+            val head = outFile.inputStream().use { inp -> ByteArray(64).also { inp.read(it) } }.toString(Charsets.UTF_8).trimStart()
+            if (head.startsWith("<") || head.startsWith("{")) { outFile.delete(); return null }
             db.upsertMetadata(vid, item.artist, item.title, fileName, if (saveToMain) 1.4f else 1.0f, 0, null)
             db.setTrackFile(vid, outFile.absolutePath, saveToMain)
-            OnnxAudioEmbedder.computeAndSave(context, db, vid, outFile.absolutePath)
             if (saveToMain) {
                 val prefs = context.getSharedPreferences("aimpai_prefs", Context.MODE_PRIVATE)
                 val list = (prefs.getString("pending_pc_imports", "") ?: "").split(";;").filter { it.isNotBlank() }.toMutableList()
@@ -84,6 +113,7 @@ object StandaloneFetcher {
             }
             return vid
         } catch (_: Exception) {
+            if (outFile.exists()) outFile.delete()
             return null
         }
     }

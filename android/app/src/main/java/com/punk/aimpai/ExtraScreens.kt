@@ -1,5 +1,8 @@
 package com.punk.aimpai
 
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -72,6 +75,121 @@ fun SettingsTab(
 ) {
     val ctx = LocalContext.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        var resetDone by remember { mutableStateOf(false) }
+        LaunchedEffect(resetDone) { if (resetDone) { kotlinx.coroutines.delay(2500L); resetDone = false } }
+        OutlinedButton(
+            onClick = { onResetWaveHistory(); resetDone = true },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Icon(if (resetDone) Icons.Default.Check else Icons.Default.Refresh, null, tint = if (resetDone) OnlineGreen else StaticCyan, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(if (resetDone) "Волна и кэш эфира очищены" else "Сбросить волну и удалить временные треки эфира", color = if (resetDone) OnlineGreen else StaticCyan, fontSize = 12.sp)
+        }
+        val auditScope = rememberCoroutineScope()
+        var clapJob by remember { mutableStateOf<Job?>(null) }
+        var clapStatus by remember { mutableStateOf("") }
+        var clapStats by remember { mutableStateOf("Проверка базы...") }
+        LaunchedEffect(Unit) {
+            val all = LocalDatabase(ctx).getAllTracks().filter { it.isDownloaded }
+            val ready = all.count { it.embedding != null && it.embedding.isNotEmpty() }
+            clapStats = "Оцифровано нейросетью CLAP: $ready из ${all.size} треков"
+        }
+        Surface(shape = RoundedCornerShape(12.dp), color = CardDark, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Нейро-индексация коллекции (CLAP)", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 14.sp)
+                Text("Строит звуковой слепок для каждого трека на телефоне, чтобы волна точнее попадала в дух и темп", fontSize = 11.sp, color = TextSecondary)
+                Text(clapStats, fontSize = 12.sp, color = OnlineGreen)
+                OutlinedButton(
+                    onClick = {
+                        if (clapJob?.isActive == true) {
+                            clapJob?.cancel()
+                            clapJob = null
+                            clapStatus = "Индексация поставлена на паузу"
+                        } else {
+                            clapStatus = "Подготовка модели CLAP..."
+                            clapJob = auditScope.launch {
+                                val dbLocal = LocalDatabase(ctx)
+                                val added = OnnxAudioEmbedder.indexMissingCollection(ctx, dbLocal) { cur, tot, name ->
+                                    clapStatus = "Анализ $cur / $tot: $name"
+                                }
+                                val all = dbLocal.getAllTracks().filter { it.isDownloaded }
+                                val ready = all.count { it.embedding != null && it.embedding.isNotEmpty() }
+                                clapStats = "Оцифровано нейросетью CLAP: $ready из ${all.size} треков"
+                                clapStatus = if (added > 0) "Готово! Добавлено векторов: $added" else "Все треки уже оцифрованы!"
+                                clapJob = null
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (clapJob?.isActive == true) "Пауза" else "Запустить нейро-индексацию", color = AccentYellow, fontSize = 12.sp)
+                }
+                if (clapStatus.isNotEmpty()) {
+                    Text(clapStatus, fontSize = 11.sp, color = AccentYellow, maxLines = 2)
+                }
+            }
+        }
+        var isAuditing by remember { mutableStateOf(false) }
+        var isRepairing by remember { mutableStateOf(false) }
+        var auditStatus by remember { mutableStateOf("") }
+        var auditIssues by remember { mutableStateOf<List<AuditIssue>>(emptyList()) }
+        Surface(shape = RoundedCornerShape(12.dp), color = CardDark, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Проверка целостности файлов", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 14.sp)
+                Text("Проверяет битрейт, лайвы/каверы, чужие ID3-теги и сверяет длительность с оригиналом", fontSize = 11.sp, color = TextSecondary)
+                OutlinedButton(
+                    enabled = !isAuditing && !isRepairing,
+                    onClick = {
+                        isAuditing = true
+                        auditStatus = "Запуск сканирования..."
+                        auditScope.launch {
+                            val dbLocal = LocalDatabase(ctx)
+                            val found = CollectionAuditor.scanCollection(dbLocal.getAllTracks()) { cur, tot ->
+                                auditStatus = "Сканирование: $cur / $tot..."
+                            }
+                            auditIssues = found
+                            auditStatus = if (found.isEmpty()) "Проверка завершена: все треки в порядке!" else "Найдено проблемных треков: ${found.size}"
+                            isAuditing = false
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (isAuditing) "Проверка..." else "Проверить коллекцию на телефоне", color = AccentYellow, fontSize = 12.sp)
+                }
+                if (auditStatus.isNotEmpty()) {
+                    Text(auditStatus, fontSize = 12.sp, color = if (auditIssues.isEmpty() && !isAuditing) OnlineGreen else AccentYellow)
+                }
+                if (auditIssues.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        auditIssues.take(8).forEach { iss ->
+                            Text("• ${iss.track.artist} — ${iss.track.title}: ${iss.reason}", fontSize = 11.sp, color = TextSecondary, maxLines = 2)
+                        }
+                        if (auditIssues.size > 8) {
+                            Text("...и ещё ${auditIssues.size - 8} треков", fontSize = 11.sp, color = TextSecondary)
+                        }
+                    }
+                    Button(
+                        enabled = !isRepairing && !isAuditing,
+                        onClick = {
+                            isRepairing = true
+                            auditScope.launch {
+                                val dbLocal = LocalDatabase(ctx)
+                                val fixed = CollectionAuditor.repairIssues(ctx, dbLocal, auditIssues) { cur, tot, ok ->
+                                    auditStatus = "Исправление: $cur / $tot (заменено: $ok)..."
+                                }
+                                auditStatus = "Готово! Исправлено треков: $fixed из ${auditIssues.size}"
+                                auditIssues = emptyList()
+                                isRepairing = false
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (isRepairing) "Перекачка..." else "Исправить найденные (${auditIssues.size})", fontSize = 12.sp)
+                    }
+                }
+            }
+        }
         Surface(shape = RoundedCornerShape(12.dp), color = CardDark, modifier = Modifier.fillMaxWidth()) {
             Row(Modifier.padding(12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -141,10 +259,7 @@ fun SettingsTab(
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Кэш: $cacheMb / $maxCacheMb МБ • Коллекция: $pinnedMb МБ", fontSize = 12.sp, color = TextSecondary)
-                    Row {
-                        TextButton(onClick = onResetWaveHistory) { Text("Сброс волн", fontSize = 11.sp, color = StaticCyan) }
-                        TextButton(onClick = onClearCache) { Text("Очистить", fontSize = 11.sp, color = AccentYellow) }
-                    }
+                    TextButton(onClick = onClearCache) { Text("Очистить кэш", fontSize = 12.sp, color = AccentYellow) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(500 to "500 МБ", 1500 to "1.5 ГБ", 3000 to "3 ГБ").forEach { (mb, lbl) ->

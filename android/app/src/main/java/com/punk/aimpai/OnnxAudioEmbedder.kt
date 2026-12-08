@@ -4,6 +4,10 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -170,5 +174,24 @@ object OnnxAudioEmbedder {
             db.writableDatabase.execSQL("UPDATE tracks SET embedding = ? WHERE id = ?", arrayOf(bb.array(), trackId))
             norm
         } catch (_: Throwable) { null }
+    }
+
+    suspend fun indexMissingCollection(
+        context: Context,
+        db: LocalDatabase,
+        onProgress: (done: Int, total: Int, currentName: String) -> Unit
+    ): Int = withContext(Dispatchers.IO) {
+        val missing = db.getAllTracks().filter { it.isDownloaded && (it.embedding == null || it.embedding.isEmpty()) }
+        val total = missing.size
+        if (total == 0) return@withContext 0
+        var indexed = 0
+        for ((idx, tr) in missing.withIndex()) {
+            if (!isActive) break
+            onProgress(idx + 1, total, "${tr.artist} — ${tr.title}")
+            val vec = computeAndSave(context, db, tr.id, tr.localPath)
+            if (vec != null) indexed++
+            delay(60L)
+        }
+        indexed
     }
 }

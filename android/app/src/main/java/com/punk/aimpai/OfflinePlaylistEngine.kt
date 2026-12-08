@@ -57,16 +57,16 @@ object OfflinePlaylistEngine {
                 } catch (_: Exception) {}
             }
         }
-        val pool = allTracks.filter { it.isPinned && it.isDownloaded }.ifEmpty { allTracks.filter { it.isPinned } }
+        val pool = allTracks.filter { it.isDownloaded }.ifEmpty { allTracks.filter { it.isPinned } }
         if (pool.isEmpty()) return emptyList()
 
-        val dailyTracks = pool.sortedByDescending { it.playCount * 0.4f + it.tasteWeight + (0..10).random() * 0.08f }.take(16)
+        val dailyTracks = pool.map { it to (it.playCount * 0.4f + it.tasteWeight + (0..10).random() * 0.08f) }.sortedByDescending { it.second }.take(16).map { it.first }
         val result = mutableListOf(DailyPlaylistUi("daily", "Плейлист дня", "На основе твоих недавних прослушиваний", "Локально", dailyTracks))
 
         val anchors = pool.filter { it.embedding != null }.shuffled().take(3)
         anchors.forEachIndexed { idx, anchor ->
             val (title, sub) = VIBE_POOLS[idx % VIBE_POOLS.size].random()
-            val similar = pool.sortedByDescending { tr -> cosine(anchor.embedding, tr.embedding) + (0..10).random() * 0.03f }.take(15)
+            val similar = pool.map { tr -> tr to (cosine(anchor.embedding, tr.embedding) + (0..10).random() * 0.03f) }.sortedByDescending { it.second }.take(15).map { it.first }
             result.add(DailyPlaylistUi("vibe_$idx", title, sub, "Локально", similar))
         }
         saveCachedPlaylists(context, result)
@@ -77,18 +77,31 @@ object OfflinePlaylistEngine {
         try {
             val base = loadOrGenerateOffline(context, db.getAllTracks(), forceNew = true)
             if (base.isEmpty()) return@withContext base
-            val seeds = db.getAllTracks().filter { it.isPinned && it.isDownloaded }.shuffled().take(1)
+            val seeds = db.getAllTracks().filter { it.isDownloaded && it.isPinned }.shuffled().take(3)
             if (seeds.isEmpty()) return@withContext base
             val client = okhttp3.OkHttpClient()
             val seen = db.getAllTracks().map { it.id }.toMutableSet()
-            val discoveries = MobileAiCurator.buildAutonomousWaveBatch(context, client, db, seeds.first(), seen, limit = 3)
+            val discoveries = mutableListOf<LocalTrack>()
+            for (sd in seeds) {
+                val batch = MobileAiCurator.buildAutonomousWaveBatch(context, client, db, sd, seen + discoveries.map { it.id }, limit = 4)
+                discoveries.addAll(batch)
+            }
             if (discoveries.isEmpty()) return@withContext base
-            var di = 0
+            var globalIdx = 0
             val enriched = base.map { pl ->
+                val sub = mutableListOf<LocalTrack>()
+                repeat(4) {
+                    if (discoveries.isNotEmpty()) {
+                        sub.add(discoveries[globalIdx % discoveries.size])
+                        globalIdx++
+                    }
+                }
+                val uniqueSub = sub.distinctBy { it.id }
+                var di = 0
                 val mixed = mutableListOf<LocalTrack>()
                 for ((i, tr) in pl.tracks.withIndex()) {
                     mixed.add(tr)
-                    if (i % 3 == 1 && di < discoveries.size) mixed.add(discoveries[di++])
+                    if (i % 3 == 0 && di < uniqueSub.size) mixed.add(uniqueSub[di++])
                 }
                 pl.copy(updatedAt = "Автономный ИИ", tracks = mixed.take(15))
             }
