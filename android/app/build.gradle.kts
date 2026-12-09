@@ -11,8 +11,8 @@ android {
         applicationId = "com.punk.aimpai"
         minSdk = 26
         targetSdk = 34
-        versionCode = 81
-        versionName = "1.2.0"
+        versionCode = 88
+        versionName = "1.3.5"
     }
 
     signingConfigs {
@@ -61,7 +61,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
-    val media3Version = "1.2.1"
+    val media3Version = "1.3.0"
     implementation("androidx.media3:media3-exoplayer:$media3Version")
     implementation("androidx.media3:media3-session:$media3Version")
 

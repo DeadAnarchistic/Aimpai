@@ -33,6 +33,25 @@ object MobileAiCurator {
         return artist.lowercase().trim() !in BANNED_ARTISTS && STOP_WORDS.none { low.contains(it) }
     }
 
+    private fun findClapTwinArtists(allLocal: List<LocalTrack>, refVec: FloatArray?, seedArtist: String, seedCyr: Boolean): List<String> {
+        if (refVec == null || refVec.isEmpty()) return emptyList()
+        val normRef = WaveEngine.normalize(refVec)
+        val seedLow = seedArtist.trim().lowercase()
+        return allLocal
+            .filter { it.embedding != null && it.embedding.size == normRef.size && it.artist.trim().lowercase() != seedLow }
+            .filter { WaveEngine.hasCyrillic("${it.artist} ${it.title}") == seedCyr }
+            .map { tr ->
+                val sim = WaveEngine.cosineSimilarity(normRef, WaveEngine.normalize(tr.embedding!!))
+                val bonus = ((tr.tasteWeight - 1.0f) * 0.05f).coerceIn(-0.05f, 0.08f)
+                tr.artist.trim() to (sim + bonus)
+            }
+            .filter { it.second >= 0.52f }
+            .sortedByDescending { it.second }
+            .map { it.first }
+            .distinctBy { it.lowercase() }
+            .take(3)
+    }
+
     private fun fetchDynamicGenreTags(client: OkHttpClient, seedArtist: String, seedTitle: String, seedCyr: Boolean): List<String> {
         val tags = mutableSetOf<String>()
         try {
@@ -56,11 +75,8 @@ object MobileAiCurator {
             }
         } catch (_: Exception) {}
         if (tags.isEmpty()) {
-            return if (seedCyr) {
-                listOf("русский инди", "пост-панк", "альтернативный рок", "русская электроника", "инди поп")
-            } else {
-                listOf("indie rock", "post-punk", "alt rock", "electronic indie", "underground music")
-            }
+            return if (seedCyr) listOf("русский инди", "пост-панк", "альтернативный рок", "русская электроника", "инди поп")
+            else listOf("indie rock", "post-punk", "alt rock", "electronic indie", "underground music")
         }
         return tags.toList().shuffled()
     }
@@ -86,24 +102,37 @@ object MobileAiCurator {
         } catch (_: Exception) { return emptyList<String>() to emptyList() }
     }
 
-    suspend fun buildAutonomousWaveBatch(context: Context, client: OkHttpClient, db: LocalDatabase, seed: LocalTrack, existingIds: Set<Int>, limit: Int = 3): List<LocalTrack> = withContext(Dispatchers.IO) {
+    suspend fun buildAutonomousWaveBatch(
+        context: Context,
+        client: OkHttpClient,
+        db: LocalDatabase,
+        seed: LocalTrack,
+        existingIds: Set<Int>,
+        limit: Int = 3,
+        targetVec: FloatArray? = null
+    ): List<LocalTrack> = withContext(Dispatchers.IO) {
+        ClapAnchorScorer.ensureLoaded(context)
         val fc = fastClient(client)
         val allLocal = db.getAllTracks()
         val seedCyr = WaveEngine.hasCyrillic("${seed.artist} ${seed.title}")
         val seedVec = seed.embedding?.let { WaveEngine.normalize(it) }
+        val normTarget = targetVec?.let { WaveEngine.normalize(it) } ?: seedVec
+        val seedProf = seedVec?.let { ClapAnchorScorer.getFullProfile(it) }
+        val targetProf = normTarget?.let { ClapAnchorScorer.getFullProfile(it) } ?: seedProf
 
         val (famousRel, midRel) = fetchDeezerTieredArtists(fc, seed.artist)
         val dynamicTags = fetchDynamicGenreTags(fc, seed.artist, seed.title, seedCyr)
-        val popularLocal = allLocal.filter { it.playCount > 0 || it.tasteWeight > 1.0f }.map { it.artist }.distinct().shuffled().take(2)
+        val clapTwins = findClapTwinArtists(allLocal, normTarget, seed.artist, seedCyr)
+        val likedLocal = allLocal.filter { it.tasteWeight > 1.15f }.map { it.artist }.distinct().shuffled().take(2)
 
         val famousPool = mutableListOf<OnlineSearchItem>()
-        for (q in (famousRel.take(2) + listOf(seed.artist) + popularLocal).distinct().take(3)) {
+        for (q in (clapTwins.take(2) + famousRel.take(2) + likedLocal).distinct().take(3)) {
             famousPool.addAll(StandaloneFetcher.searchFullMp3(fc, q).take(8))
             if (famousPool.size >= 16) break
         }
 
         val midPool = mutableListOf<OnlineSearchItem>()
-        for (q in midRel.take(2)) {
+        for (q in (clapTwins.drop(2) + midRel.take(2)).distinct().take(2)) {
             midPool.addAll(StandaloneFetcher.searchFullMp3(fc, q).drop(2).take(8))
             if (midPool.size >= 12) break
         }
@@ -128,19 +157,44 @@ object MobileAiCurator {
         val prefs = context.getSharedPreferences("aimpai_prefs", Context.MODE_PRIVATE)
         val seenWaveKeys = (prefs.getString("seen_wave_keys", "") ?: "").split(";;").filter { it.isNotBlank() }.toMutableSet()
         val knownKeys = allLocal.map { "${it.artist.lowercase()}|${it.title.lowercase()}" }.toSet() + seenWaveKeys
-        val dislikedKeys = db.getAllDisliked().map { "${it.artist.lowercase()}|${it.title.lowercase()}" }.toSet()
+        val dislikedList = db.getAllDisliked()
+        val dislikedKeys = dislikedList.map { "${it.artist.lowercase()}|${it.title.lowercase()}" }.toSet()
+        val dislikedVecs = dislikedList.mapNotNull { it.embedding }.map { WaveEngine.normalize(it) }
+
         val downloaded = mutableListOf<LocalTrack>()
         val usedDiscoveryArtists = mutableSetOf<String>()
         var attempts = 0
         var rejectedByVibe = 0
 
         for (item in orderedCandidates.distinctBy { "${it.artist.lowercase()}|${it.title.lowercase()}" }) {
-            if (downloaded.size >= limit || attempts >= 16) break
-            val artLow = item.artist.trim().lowercase()
-            if (artLow in usedDiscoveryArtists) continue
+            if (downloaded.size >= limit || attempts >= limit * 3) break
+            val artLow = item.artist.lowercase().trim()
+            if (artLow == seed.artist.lowercase().trim() || artLow in usedDiscoveryArtists) continue
             val k = "$artLow|${item.title.lowercase()}"
             if (k in knownKeys || k in dislikedKeys || !isCleanMeta(item.artist, item.title, seedCyr)) continue
             attempts++
+            val ecoMode = EcoModeManager.isEcoActive(context)
+            var precomputedVec: FloatArray? = null
+            if (ecoMode && (seedVec != null || normTarget != null)) {
+                val prevFile = StandaloneFetcher.downloadPreviewTemp(context, fc, item.artist, item.title)
+                if (prevFile != null) {
+                    val pVec = try { OnnxAudioEmbedder.computeOnly(context, prevFile.absolutePath) } finally { prevFile.delete() }
+                    if (pVec != null) {
+                        val normP = WaveEngine.normalize(pVec)
+                        val sSeed = if (seedVec != null && seedVec.size == normP.size) ClapAnchorScorer.scoreMatch(seedVec, seedProf, normP) else 0.50f
+                        val sTarget = if (normTarget != null && normTarget.size == normP.size) ClapAnchorScorer.scoreMatch(normTarget, targetProf, normP) else sSeed
+                        val hybridScore = sSeed * 0.60f + sTarget * 0.40f
+                        val maxDisSim = dislikedVecs.maxOfOrNull { if (it.size == normP.size) WaveEngine.cosineSimilarity(normP, it) else 0f } ?: 0f
+                        if (hybridScore < 0.45f || maxDisSim > 0.60f) {
+                            rejectedByVibe++
+                            seenWaveKeys.add(k)
+                            prefs.edit().putString("seen_wave_keys", seenWaveKeys.toList().takeLast(600).joinToString(";;")).apply()
+                            continue
+                        }
+                        precomputedVec = normP
+                    }
+                }
+            }
             val vid = StandaloneFetcher.downloadStandalone(context, fc, db, item, saveToMain = false) ?: continue
             if (vid in existingIds) continue
             val tr = db.getAllTracks().find { it.id == vid } ?: continue
@@ -148,10 +202,20 @@ object MobileAiCurator {
             seenWaveKeys.add("${tr.artist.lowercase()}|${tr.title.lowercase()}")
             prefs.edit().putString("seen_wave_keys", seenWaveKeys.toList().takeLast(600).joinToString(";;")).apply()
 
-            val candVec = if (tr.localPath.isNotEmpty()) OnnxAudioEmbedder.computeAndSave(context, db, vid, tr.localPath) else tr.embedding
-            if (seedVec != null && candVec != null && seedVec.size == candVec.size) {
-                val sim = WaveEngine.cosineSimilarity(seedVec, WaveEngine.normalize(candVec))
-                if (sim < 0.48f) {
+            val candVec = if (precomputedVec != null) {
+                OnnxAudioEmbedder.saveEmbedding(db, vid, precomputedVec)
+                precomputedVec
+            } else if (tr.localPath.isNotEmpty()) {
+                OnnxAudioEmbedder.computeAndSave(context, db, vid, tr.localPath)
+            } else tr.embedding
+            if (candVec != null && (seedVec != null || normTarget != null)) {
+                val normCand = WaveEngine.normalize(candVec)
+                val sSeed = if (seedVec != null && seedVec.size == normCand.size) ClapAnchorScorer.scoreMatch(seedVec, seedProf, normCand) else 0.50f
+                val sTarget = if (normTarget != null && normTarget.size == normCand.size) ClapAnchorScorer.scoreMatch(normTarget, targetProf, normCand) else sSeed
+                val hybridScore = sSeed * 0.60f + sTarget * 0.40f
+                val maxDisSim = dislikedVecs.maxOfOrNull { if (it.size == normCand.size) WaveEngine.cosineSimilarity(normCand, it) else 0f } ?: 0f
+
+                if (hybridScore < 0.45f || maxDisSim > 0.60f) {
                     rejectedByVibe++
                     try { if (tr.localPath.isNotEmpty()) File(tr.localPath).delete() } catch (_: Exception) {}
                     db.deleteTrackById(vid)
@@ -163,7 +227,8 @@ object MobileAiCurator {
             usedDiscoveryArtists.add(artLow)
             downloaded.add(updatedTr)
         }
-        lastDebugInfo = "Жанр: ${dynamicTags.firstOrNull() ?: "-"} | взято: ${downloaded.size}, отсеяно ИИ: $rejectedByVibe"
+        val profHint = targetProf?.summary() ?: (clapTwins.firstOrNull() ?: dynamicTags.firstOrNull() ?: "-")
+        lastDebugInfo = "Эталон: $profHint | взято: ${downloaded.size}, отсеяно CLAP: $rejectedByVibe"
         downloaded
     }
 }

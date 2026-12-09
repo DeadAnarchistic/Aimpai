@@ -84,6 +84,39 @@ object StandaloneFetcher {
         return out.distinctBy { "${it.artist.lowercase()}|${it.title.lowercase()}" }
     }
 
+    fun downloadPreviewTemp(context: Context, client: OkHttpClient, artist: String, title: String): File? {
+        val fc = fastClient(client)
+        val q = URLEncoder.encode("$artist $title", "UTF-8")
+        var prevUrl: String? = null
+        try {
+            val dzUrl = "https://" + "api." + "deezer.com" + "/search/track?q=$q&limit=1"
+            val dzJson = fc.newCall(Request.Builder().url(dzUrl).header("User-Agent", UA).build()).execute().use {
+                if (it.isSuccessful) it.body?.string() else null
+            }
+            prevUrl = dzJson?.let { JSONObject(it).optJSONArray("data")?.optJSONObject(0)?.optString("preview") }
+                ?.takeIf { it.startsWith("http") }
+        } catch (_: Exception) {}
+        if (prevUrl == null) {
+            try {
+                val itUrl = "https://" + "itunes." + "apple.com" + "/search?term=$q&media=music&entity=song&limit=1"
+                val itJson = fc.newCall(Request.Builder().url(itUrl).header("User-Agent", UA).build()).execute().use {
+                    if (it.isSuccessful) it.body?.string() else null
+                }
+                prevUrl = itJson?.let { JSONObject(it).optJSONArray("results")?.optJSONObject(0)?.optString("previewUrl") }
+                    ?.takeIf { it.startsWith("http") }
+            } catch (_: Exception) {}
+        }
+        val url = prevUrl ?: return null
+        val tmpFile = File(context.cacheDir, "prev_${abs((artist + title).hashCode())}.mp3")
+        return try {
+            fc.newCall(Request.Builder().url(url).header("User-Agent", UA).build()).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                resp.body?.byteStream()?.use { inp -> tmpFile.outputStream().use { out -> inp.copyTo(out) } }
+            }
+            if (tmpFile.exists() && tmpFile.length() > 15_000L) tmpFile else { tmpFile.delete(); null }
+        } catch (_: Exception) { tmpFile.delete(); null }
+    }
+
     fun downloadStandalone(context: Context, client: OkHttpClient, db: LocalDatabase, item: OnlineSearchItem, saveToMain: Boolean): Int? {
         val key = "${item.artist.lowercase()}|${item.title.lowercase()}"
         val audioUrl = URL_CACHE[key] ?: return null

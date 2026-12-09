@@ -16,13 +16,13 @@ object WaveEngine {
         return if (s > 1e-8f) FloatArray(v.size) { v[it] / s } else v.copyOf()
     }
 
-    fun blendPositive(currentVec: FloatArray?, trackVec: FloatArray?, alpha: Float = 0.25f): FloatArray? {
+    fun blendPositive(currentVec: FloatArray?, trackVec: FloatArray?, alpha: Float = 0.22f): FloatArray? {
         if (trackVec == null) return currentVec
         if (currentVec == null || currentVec.size != trackVec.size) return normalize(trackVec)
         return normalize(FloatArray(currentVec.size) { (1f - alpha) * currentVec[it] + alpha * trackVec[it] })
     }
 
-    fun repelNegative(currentVec: FloatArray?, badVec: FloatArray?, beta: Float = 0.30f): FloatArray? {
+    fun repelNegative(currentVec: FloatArray?, badVec: FloatArray?, beta: Float = 0.32f): FloatArray? {
         if (currentVec == null || badVec == null || currentVec.size != badVec.size) return currentVec
         return normalize(FloatArray(currentVec.size) { currentVec[it] - beta * badVec[it] })
     }
@@ -58,6 +58,8 @@ object WaveEngine {
 
         val normTarget = targetVec?.let { normalize(it) }
         val normSeed = seedVec?.let { normalize(it) } ?: normTarget
+        val targetProf = normTarget?.let { ClapAnchorScorer.getFullProfile(it) }
+        val seedProf = normSeed?.let { ClapAnchorScorer.getFullProfile(it) } ?: targetProf
         val dislikedVecs = disliked.mapNotNull { it.embedding }.map { normalize(it) }
 
         val scored = freshArtistPool.map { cand ->
@@ -65,11 +67,18 @@ object WaveEngine {
             val normCand = if (rawVec != null && rawVec.isNotEmpty()) normalize(rawVec) else null
 
             val baseSim = if (normTarget != null && normCand != null && normCand.size == normTarget.size) {
-                val simTarget = cosineSimilarity(normTarget, normCand)
-                val simSeed = if (normSeed != null && normSeed.size == normCand.size) cosineSimilarity(normSeed, normCand) else simTarget
-                if (simSeed > 0.996f) 0.15f else (simTarget * 0.55f + simSeed * 0.35f)
+                val rawSeedDot = if (normSeed != null && normSeed.size == normCand.size) cosineSimilarity(normSeed, normCand) else 0f
+                if (rawSeedDot > 0.996f) {
+                    0.05f
+                } else {
+                    val mTarget = ClapAnchorScorer.scoreMatch(normTarget, targetProf, normCand)
+                    val mSeed = if (normSeed != null && normSeed.size == normCand.size) {
+                        ClapAnchorScorer.scoreMatch(normSeed, seedProf, normCand)
+                    } else mTarget
+                    mTarget * 0.45f + mSeed * 0.55f
+                }
             } else {
-                0.42f + Random.nextFloat() * 0.12f
+                0.15f + Random.nextFloat() * 0.04f
             }
 
             var maxDisSim = 0f
@@ -80,16 +89,17 @@ object WaveEngine {
                 }
             }
 
-            val weightBonus = ((cand.tasteWeight - 1.0f) * 0.05f).coerceIn(-0.08f, 0.10f)
-            val dislikePenalty = if (maxDisSim > 0.62f) (maxDisSim - 0.62f) * 0.75f else 0f
-            val jitter = Random.nextFloat() * 0.06f
+            val weightBonus = ((cand.tasteWeight - 1.0f) * 0.06f).coerceIn(-0.12f, 0.12f)
+            val dislikePenalty = if (maxDisSim > 0.58f) (maxDisSim - 0.58f) * 0.95f else 0f
+            val jitter = Random.nextFloat() * 0.025f
 
             cand to (baseSim + weightBonus - dislikePenalty + jitter)
         }
 
-        val topPool = scored.sortedByDescending { it.second }.take(18)
+        val strictPool = scored.filter { it.second >= 0.43f }.ifEmpty { scored }
+        val topPool = strictPool.sortedByDescending { it.second }.take(5)
         if (topPool.size == 1) return topPool[0].first
-        val weights = topPool.mapIndexed { idx, _ -> (topPool.size - idx).toDouble().pow(1.6) }
+        val weights = topPool.mapIndexed { idx, _ -> (topPool.size - idx).toDouble().pow(2.4) }
         val totalW = weights.sum()
         var r = Random.nextDouble() * totalW
         for (i in topPool.indices) {

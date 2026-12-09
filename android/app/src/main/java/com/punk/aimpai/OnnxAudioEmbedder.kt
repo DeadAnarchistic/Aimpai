@@ -19,6 +19,7 @@ import java.nio.FloatBuffer
 import kotlin.math.*
 
 object OnnxAudioEmbedder {
+    @Volatile var lastError: String? = null
     private var env: OrtEnvironment? = null
     private var session: OrtSession? = null
 
@@ -35,7 +36,7 @@ object OnnxAudioEmbedder {
             e.createSession(modelFile.absolutePath, OrtSession.SessionOptions().apply {
                 setIntraOpNumThreads(2)
             }).also { session = it }
-        } catch (_: Throwable) { null }
+        } catch (t: Throwable) { lastError = "ONNX init: ${t.javaClass.simpleName}: ${t.message}"; null }
     }
 
     private fun decodeTo48kMono(path: String): FloatArray? {
@@ -145,7 +146,7 @@ object OnnxAudioEmbedder {
         return FloatArray(n / 2 + 1) { re[it] * re[it] + im[it] * im[it] }
     }
 
-    fun computeAndSave(context: Context, db: LocalDatabase, trackId: Int, audioPath: String): FloatArray? {
+    fun computeOnly(context: Context, audioPath: String): FloatArray? {
         val sess = getSession(context) ?: return null
         val pcm = decodeTo48kMono(audioPath) ?: return null
         val frames = 1001; val nMels = 64
@@ -168,12 +169,21 @@ object OnnxAudioEmbedder {
             val res = sess.run(mapOf("input_features" to tensor))
             val out = (res[0].value as? Array<FloatArray>)?.firstOrNull() ?: return null
             tensor.close(); res.close()
-            val norm = WaveEngine.normalize(out)
-            val bb = ByteBuffer.allocate(norm.size * 4).order(ByteOrder.LITTLE_ENDIAN)
-            norm.forEach { bb.putFloat(it) }
-            db.writableDatabase.execSQL("UPDATE tracks SET embedding = ? WHERE id = ?", arrayOf(bb.array(), trackId))
-            norm
-        } catch (_: Throwable) { null }
+            WaveEngine.normalize(out)
+        } catch (t: Throwable) { lastError = "ONNX init: ${t.javaClass.simpleName}: ${t.message}"; null }
+    }
+
+    fun saveEmbedding(db: LocalDatabase, trackId: Int, vec: FloatArray) {
+        val norm = WaveEngine.normalize(vec)
+        val bb = ByteBuffer.allocate(norm.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+        norm.forEach { bb.putFloat(it) }
+        db.writableDatabase.execSQL("UPDATE tracks SET embedding = ? WHERE id = ?", arrayOf(bb.array(), trackId))
+    }
+
+    fun computeAndSave(context: Context, db: LocalDatabase, trackId: Int, audioPath: String): FloatArray? {
+        val norm = computeOnly(context, audioPath) ?: return null
+        saveEmbedding(db, trackId, norm)
+        return norm
     }
 
     suspend fun indexMissingCollection(

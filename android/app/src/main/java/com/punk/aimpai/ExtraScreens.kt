@@ -75,6 +75,31 @@ fun SettingsTab(
 ) {
     val ctx = LocalContext.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        var ecoMode by remember { mutableStateOf(EcoModeManager.getMode(ctx)) }
+        Surface(color = CardDark, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Экономия трафика и ресурсов", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TextPrimary)
+                Text(
+                    when (ecoMode) {
+                        1 -> "Всегда экономный: 30с превью перед MP3, обложки 250px (POCO M5 / LTE)"
+                        2 -> "Максимальный: полные треки и HD-обложки без ограничений"
+                        else -> "Авто: максимум на Wi-Fi, экономия на мобильном интернете"
+                    },
+                    fontSize = 11.sp, color = TextSecondary
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(0 to "Авто", 1 to "Эконом", 2 to "Макс").forEach { (m, lbl) ->
+                        val sel = ecoMode == m
+                        FilterChip(
+                            selected = sel,
+                            onClick = { ecoMode = m; EcoModeManager.setMode(ctx, m) },
+                            label = { Text(lbl, fontSize = 11.sp) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
         var resetDone by remember { mutableStateOf(false) }
         LaunchedEffect(resetDone) { if (resetDone) { kotlinx.coroutines.delay(2500L); resetDone = false } }
         OutlinedButton(
@@ -116,7 +141,12 @@ fun SettingsTab(
                                 val all = dbLocal.getAllTracks().filter { it.isDownloaded }
                                 val ready = all.count { it.embedding != null && it.embedding.isNotEmpty() }
                                 clapStats = "Оцифровано нейросетью CLAP: $ready из ${all.size} треков"
-                                clapStatus = if (added > 0) "Готово! Добавлено векторов: $added" else "Все треки уже оцифрованы!"
+                                clapStatus = when {
+                                    added > 0 -> "Готово! Добавлено векторов: $added"
+                                    OnnxAudioEmbedder.lastError != null -> "Ошибка CLAP: ${OnnxAudioEmbedder.lastError}"
+                                    ready == all.size -> "Все треки уже оцифрованы!"
+                                    else -> "Не удалось оцифровать (проверь формат аудио)"
+                                }
                                 clapJob = null
                             }
                         }
@@ -124,6 +154,32 @@ fun SettingsTab(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(if (clapJob?.isActive == true) "Пауза" else "Запустить нейро-индексацию", color = AccentYellow, fontSize = 12.sp)
+                }
+                if (clapJob?.isActive != true) {
+                    TextButton(
+                        onClick = {
+                            clapStatus = "Сброс старых слепков и пересчёт..."
+                            clapJob = auditScope.launch {
+                                val dbLocal = LocalDatabase(ctx)
+                                dbLocal.writableDatabase.execSQL("UPDATE tracks SET embedding = NULL")
+                                val added = OnnxAudioEmbedder.indexMissingCollection(ctx, dbLocal) { cur, tot, name ->
+                                    clapStatus = "Пересчёт $cur / $tot: $name"
+                                }
+                                val all = dbLocal.getAllTracks().filter { it.isDownloaded }
+                                val ready = all.count { it.embedding != null && it.embedding.isNotEmpty() }
+                                clapStats = "Оцифровано нейросетью CLAP: $ready из ${all.size} треков"
+                                clapStatus = when {
+                                    added > 0 -> "Переоцифровано заново: $added треков"
+                                    OnnxAudioEmbedder.lastError != null -> "Ошибка CLAP: ${OnnxAudioEmbedder.lastError}"
+                                    else -> "Нет доступных треков для пересчёта"
+                                }
+                                clapJob = null
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Переоцифровать всю коллекцию заново", color = TextSecondary, fontSize = 11.sp)
+                    }
                 }
                 if (clapStatus.isNotEmpty()) {
                     Text(clapStatus, fontSize = 11.sp, color = AccentYellow, maxLines = 2)
@@ -191,24 +247,6 @@ fun SettingsTab(
             }
         }
         Surface(shape = RoundedCornerShape(12.dp), color = CardDark, modifier = Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Приоритет ИИ-сервера ПК", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 14.sp)
-                    Text(if (preferPcAi) "Вкл: ИИ-волна и подборки идут через ПК" else "Выкл: телефон работает сам, ПК как архив", fontSize = 11.sp, color = if (preferPcAi) AccentYellow else StaticCyan)
-                }
-                Switch(checked = preferPcAi, onCheckedChange = onPreferPcAiChange)
-            }
-        }
-        Surface(shape = RoundedCornerShape(12.dp), color = CardDark, modifier = Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("ИИ-движок ПК (CLAP)", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 14.sp)
-                    Text(if (!isServerOnline) "ПК не в сети" else if (isEngineRunning) "Загружен в память ПК" else "Выгружен из памяти", fontSize = 11.sp, color = if (isEngineRunning) OnlineGreen else TextSecondary)
-                }
-                Switch(checked = isEngineRunning, enabled = isServerOnline && !isEngineBusy, onCheckedChange = onToggleEngine)
-            }
-        }
-        Surface(shape = RoundedCornerShape(12.dp), color = CardDark, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Эквалайзер", fontWeight = FontWeight.Bold, color = TextPrimary)
@@ -245,18 +283,6 @@ fun SettingsTab(
         }
         Surface(shape = RoundedCornerShape(12.dp), color = CardDark, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Подключение к ПК", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 13.sp)
-                OutlinedTextField(value = localUrl, onValueChange = onLocalUrlChange, label = { Text("Локальный Wi-Fi") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = remoteUrl, onValueChange = onRemoteUrlChange, label = { Text("Туннель") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = syncToken, onValueChange = onSyncTokenChange, label = { Text("Токен") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Button(enabled = !isSyncing, onClick = onSyncNow, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (isSyncing) "Синхронизация..." else "Синхронизировать")
-                }
-                if (syncStatus.isNotEmpty()) Text(syncStatus, fontSize = 12.sp, color = AccentYellow)
-            }
-        }
-        Surface(shape = RoundedCornerShape(12.dp), color = CardDark, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Кэш: $cacheMb / $maxCacheMb МБ • Коллекция: $pinnedMb МБ", fontSize = 12.sp, color = TextSecondary)
                     TextButton(onClick = onClearCache) { Text("Очистить кэш", fontSize = 12.sp, color = AccentYellow) }
@@ -266,10 +292,7 @@ fun SettingsTab(
                         FilterChip(selected = maxCacheMb == mb, onClick = { onChangeMaxCache(mb) }, label = { Text(lbl, fontSize = 11.sp) })
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(enabled = isServerOnline, onClick = onSaveAllToCache, modifier = Modifier.weight(1f)) { Text("В кэш", color = AccentYellow, fontSize = 12.sp) }
-                    OutlinedButton(onClick = onDownloadAllToMusic, modifier = Modifier.weight(1f)) { Text("В Music", color = OnlineGreen, fontSize = 12.sp) }
-                }
+                OutlinedButton(onClick = onDownloadAllToMusic, modifier = Modifier.fillMaxWidth()) { Text("Экспортировать коллекцию в Music", color = OnlineGreen, fontSize = 12.sp) }
                 if (bulkDownloadStatus.isNotEmpty()) Text(bulkDownloadStatus, fontSize = 12.sp, color = AccentYellow)
             }
         }
