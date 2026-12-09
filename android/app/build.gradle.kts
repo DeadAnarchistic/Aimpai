@@ -11,8 +11,8 @@ android {
         applicationId = "com.punk.aimpai"
         minSdk = 26
         targetSdk = 34
-        versionCode = 88
-        versionName = "1.3.5"
+        versionCode = 90
+        versionName = "1.5.0"
     }
 
     signingConfigs {
@@ -54,6 +54,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
     implementation("androidx.activity:activity-compose:1.8.2")
+    implementation("androidx.work:work-runtime-ktx:2.9.0")
 
     val composeBom = platform("androidx.compose:compose-bom:2024.02.00")
     implementation(composeBom)
@@ -67,4 +68,18 @@ dependencies {
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.17.1")
+}
+
+
+tasks.whenTaskAdded {
+    if (name == "assembleRelease") {
+        doLast {
+            val src = file("$buildDir/outputs/apk/release/app-release.apk")
+            val dst = file("/home/Punk/AimpAI/AshFM.apk")
+            if (src.exists()) {
+                src.copyTo(dst, overwrite = true)
+                println("APK скопирован в: ${dst.absolutePath}")
+            }
+        }
+    }
 }

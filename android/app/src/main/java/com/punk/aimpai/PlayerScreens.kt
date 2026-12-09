@@ -210,7 +210,9 @@ fun PlayerSheetContent(
     onSeek: (Long) -> Unit, onToggleShuffle: () -> Unit, onToggleRepeat: () -> Unit,
     onPlayPause: () -> Unit, onPrev: () -> Unit, onNext: () -> Unit,
     onLike: () -> Unit, onDislike: () -> Unit,
-    onOfflineWaveByTrack: () -> Unit, onAiWaveByTrack: () -> Unit
+    onOfflineWaveByTrack: () -> Unit, onAiWaveByTrack: () -> Unit,
+    canPrev: Boolean = true,
+    canNext: Boolean = true
 ) {
     val isInCollection = currentTrack?.isPinned == true
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
@@ -251,11 +253,11 @@ fun PlayerSheetContent(
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onToggleShuffle) { Icon(Icons.Default.Shuffle, "Shuffle", tint = if (shuffleEnabled) AccentYellow else TextSecondary) }
-            IconButton(onClick = onPrev) { Icon(Icons.Default.SkipPrevious, "Prev", modifier = Modifier.size(34.dp), tint = TextPrimary) }
+            IconButton(onClick = onPrev, enabled = canPrev) { Icon(Icons.Default.SkipPrevious, "Prev", modifier = Modifier.size(34.dp), tint = if (canPrev) TextPrimary else OfflineGray.copy(alpha = 0.35f)) }
             FilledIconButton(onClick = onPlayPause, modifier = Modifier.size(64.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = AccentYellow, contentColor = Color.Black)) {
                 Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Play", modifier = Modifier.size(36.dp))
             }
-            IconButton(onClick = onNext) { Icon(Icons.Default.SkipNext, "Next", modifier = Modifier.size(34.dp), tint = TextPrimary) }
+            IconButton(onClick = onNext, enabled = canNext) { Icon(Icons.Default.SkipNext, "Next", modifier = Modifier.size(34.dp), tint = if (canNext) TextPrimary else OfflineGray.copy(alpha = 0.35f)) }
             IconButton(onClick = onToggleRepeat) { Icon(if (repeatMode == 2) Icons.Default.RepeatOne else Icons.Default.Repeat, "Repeat", tint = if (repeatMode > 0) AccentYellow else TextSecondary) }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {

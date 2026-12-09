@@ -74,7 +74,21 @@ fun SettingsTab(
     onResetWaveHistory: () -> Unit = {}
 ) {
     val ctx = LocalContext.current
+    var showLogPage by remember { mutableStateOf(false) }
+    if (showLogPage) {
+        AiLogPage(onBack = { showLogPage = false })
+        return
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedButton(
+            onClick = { showLogPage = true },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Icon(Icons.Default.Terminal, null, tint = StaticCyan, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Журнал логов ИИ и сети (${AiDiagLog.version})", color = TextPrimary, fontSize = 13.sp)
+        }
         var ecoMode by remember { mutableStateOf(EcoModeManager.getMode(ctx)) }
         Surface(color = CardDark, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -361,6 +375,118 @@ fun ForYouTab(
                         }
                         FilledIconButton(onClick = { onPlayPlaylist(pl, null) }, colors = IconButtonDefaults.filledIconButtonColors(containerColor = if (isDaily) AccentYellow else StaticCyan)) {
                             Icon(Icons.Default.PlayArrow, "Play", tint = AshBackground)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AiLogPage(onBack: () -> Unit) {
+    val clipMgr = androidx.compose.ui.platform.LocalClipboardManager.current
+    val ctx = LocalContext.current
+    val devCfg = remember { DeviceProfile.get(ctx) }
+    val logTick = AiDiagLog.version
+    var manualTick by remember { mutableIntStateOf(0) }
+    var activeFilter by remember { mutableStateOf("ВСЕ") }
+    var copiedNotice by remember { mutableStateOf(false) }
+    LaunchedEffect(copiedNotice) {
+        if (copiedNotice) {
+            kotlinx.coroutines.delay(1500L)
+            copiedNotice = false
+        }
+    }
+    val entries = remember(logTick, manualTick, activeFilter) { AiDiagLog.getFiltered(activeFilter) }
+    val filters = listOf("ВСЕ", "ОНЛАЙН", "ОФЛАЙН", "ПЛЕЙЛИСТЫ", "ОШИБКИ")
+
+    @Composable
+    fun CompactActionChip(label: String, tint: androidx.compose.ui.graphics.Color, onClick: () -> Unit) {
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = AshSurfaceElevated,
+            modifier = Modifier.height(30.dp).clickable { onClick() }
+        ) {
+            Box(Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                Text(label, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = tint, maxLines = 1)
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                IconButton(onClick = onBack, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Default.ArrowBack, "Назад", tint = AccentYellow, modifier = Modifier.size(20.dp))
+                }
+                Spacer(Modifier.width(4.dp))
+                Column {
+                    Text("Журнал ИИ (${entries.size})", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AccentYellow, maxLines = 1)
+                    Text(devCfg.deviceLabel, fontSize = 10.sp, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                CompactActionChip("Обновить", StaticCyan) { manualTick++ }
+                CompactActionChip("Сброс", AccentYellow) { AiDiagLog.clear(); manualTick++ }
+                CompactActionChip(if (copiedNotice) "OK!" else "Копия", OnlineGreen) {
+                    clipMgr.setText(androidx.compose.ui.text.AnnotatedString(AiDiagLog.dump(activeFilter)))
+                    copiedNotice = true
+                }
+            }
+        }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(filters) { f ->
+                val selected = activeFilter == f
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (selected) AccentYellow else CardDark,
+                    modifier = Modifier.height(28.dp).clickable { activeFilter = f }
+                ) {
+                    Box(Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                        Text(
+                            f,
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            color = if (selected) AshBackground else if (f == "ОШИБКИ") androidx.compose.ui.graphics.Color(0xFFFF6B6B) else TextSecondary,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+        Surface(color = CardDark, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f).fillMaxWidth()) {
+            if (entries.isEmpty()) {
+                Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+                    Text("Записей по фильтру [$activeFilter] пока нет", fontSize = 12.sp, color = TextSecondary)
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    items(entries) { item ->
+                        val tagColor = when {
+                            item.isError -> androidx.compose.ui.graphics.Color(0xFFFF6B6B)
+                            item.category == "ОНЛАЙН" -> StaticCyan
+                            item.category == "ОФЛАЙН" -> OnlineGreen
+                            item.category == "ПЛЕЙЛИСТЫ" -> AccentYellow
+                            else -> TextSecondary
+                        }
+                        Column {
+                            Text(
+                                "[${item.time}] [${item.category}] ${item.tag}",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = tagColor,
+                                maxLines = 1
+                            )
+                            Text(
+                                item.message,
+                                fontSize = 11.sp,
+                                color = if (item.isError) androidx.compose.ui.graphics.Color(0xFFFF9E9E) else TextPrimary,
+                                lineHeight = 15.sp
+                            )
                         }
                     }
                 }

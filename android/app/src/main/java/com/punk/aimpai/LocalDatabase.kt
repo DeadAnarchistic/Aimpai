@@ -6,7 +6,9 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.io.File
 
-class LocalDatabase(context: Context) : SQLiteOpenHelper(context, "aimpai_mobile.db", null, 3) {
+class LocalDatabase(context: Context) : SQLiteOpenHelper(context, "aimpai_mobile.db", null, 4) {
+
+    data class PlayEvent(val trackId: Int, val playedAt: Long, val completionRatio: Float)
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""
@@ -24,6 +26,8 @@ class LocalDatabase(context: Context) : SQLiteOpenHelper(context, "aimpai_mobile
             )
         """)
         db.execSQL("CREATE TABLE IF NOT EXISTS disliked_tracks (id INTEGER PRIMARY KEY AUTOINCREMENT, artist TEXT, title TEXT, embedding BLOB)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS play_history (id INTEGER PRIMARY KEY AUTOINCREMENT, track_id INTEGER NOT NULL, played_at INTEGER NOT NULL, completion_ratio REAL DEFAULT 1.0)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_play_history_time ON play_history(played_at)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldV: Int, newV: Int) {
@@ -35,6 +39,41 @@ class LocalDatabase(context: Context) : SQLiteOpenHelper(context, "aimpai_mobile
             db.execSQL("UPDATE tracks SET is_pinned = 0 WHERE id >= 1000000 AND taste_weight < 1.25")
             db.execSQL("DELETE FROM tracks WHERE id >= 1000000 AND EXISTS (SELECT 1 FROM tracks t2 WHERE t2.id < 1000000 AND LOWER(t2.artist) = LOWER(tracks.artist) AND LOWER(t2.title) = LOWER(tracks.title))")
         }
+        if (oldV < 4) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS play_history (id INTEGER PRIMARY KEY AUTOINCREMENT, track_id INTEGER NOT NULL, played_at INTEGER NOT NULL, completion_ratio REAL DEFAULT 1.0)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_play_history_time ON play_history(played_at)")
+        }
+    }
+
+    fun logPlayEvent(trackId: Int, completionRatio: Float = 1.0f) {
+        val now = System.currentTimeMillis()
+        val v = ContentValues().apply {
+            put("track_id", trackId)
+            put("played_at", now)
+            put("completion_ratio", completionRatio.coerceIn(0f, 1f))
+        }
+        writableDatabase.insert("play_history", null, v)
+        val cutoff = now - 14L * 24L * 3600L * 1000L
+        writableDatabase.delete("play_history", "played_at < ?", arrayOf(cutoff.toString()))
+    }
+
+    fun getRecentPlayEvents(days: Int = 4): List<PlayEvent> {
+        val since = System.currentTimeMillis() - days.toLong() * 24L * 3600L * 1000L
+        val out = mutableListOf<PlayEvent>()
+        readableDatabase.rawQuery(
+            "SELECT track_id, played_at, completion_ratio FROM play_history WHERE played_at >= ? ORDER BY played_at DESC LIMIT 400",
+            arrayOf(since.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                out.add(PlayEvent(c.getInt(0), c.getLong(1), c.getFloat(2)))
+            }
+        }
+        return out
+    }
+
+    fun resetAllTasteWeights() {
+        writableDatabase.execSQL("UPDATE tracks SET taste_weight = 1.0, play_count = 0")
+        writableDatabase.execSQL("DELETE FROM play_history")
     }
 
     fun getAllTracks(): List<LocalTrack> {

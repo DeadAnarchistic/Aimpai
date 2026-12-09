@@ -5,10 +5,11 @@ import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sqrt
 
 object ClapAnchorScorer {
-    data class Profile(val vec: FloatArray, val label: String)
+    data class Profile(val vec: FloatArray, val label: String, val topScore: Float)
     data class FullProfile(val mood: Profile, val genre: Profile, val era: Profile) {
         fun summary(): String = "${genre.label} | ${mood.label} | ${era.label}"
     }
@@ -36,7 +37,9 @@ object ClapAnchorScorer {
                 eraLabels = parseLabels(obj, "era_labels")
                 eraMatrix = parseMatrix(obj, "era_matrix")
                 loaded = moodMatrix.isNotEmpty() && genreMatrix.isNotEmpty() && eraMatrix.isNotEmpty()
-            } catch (_: Throwable) {}
+            } catch (e: Throwable) {
+                AiDiagLog.error("CLAP", "Ошибка загрузки clap_anchors.json", e)
+            }
         }
     }
 
@@ -77,7 +80,7 @@ object ClapAnchorScorer {
         } else {
             WaveEngine.normalize(sims)
         }
-        return Profile(profVec, labels[topIdx])
+        return Profile(profVec, labels[topIdx], sims[topIdx])
     }
 
     fun getFullProfile(audioVec: FloatArray): FullProfile? {
@@ -93,9 +96,11 @@ object ClapAnchorScorer {
 
     fun scoreMatch(targetVec: FloatArray, targetProf: FullProfile?, candVec: FloatArray): Float {
         val rawDot = WaveEngine.cosineSimilarity(targetVec, candVec)
-        val audioScore = max(0f, min(1f, (rawDot + 0.2f) / 1.1f))
-        if (!loaded || targetProf == null) return rawDot
-        val candProf = getFullProfile(candVec) ?: return rawDot
+        // Калиброванная шкала под реальный разброс CLAP (0.45..0.95) с усилением близких треков
+        val linearAudio = ((rawDot - 0.84f) / 0.145f).coerceIn(0f, 1f)
+        val audioScore = linearAudio.pow(1.6f)
+        if (!loaded || targetProf == null) return audioScore
+        val candProf = getFullProfile(candVec) ?: return audioScore
 
         val moodDot = WaveEngine.cosineSimilarity(targetProf.mood.vec, candProf.mood.vec)
         val moodScore = max(0f, min(1f, (moodDot + 1f) / 2f))
@@ -106,10 +111,29 @@ object ClapAnchorScorer {
         val eraDot = WaveEngine.cosineSimilarity(targetProf.era.vec, candProf.era.vec)
         val eraScore = max(0f, min(1f, (eraDot + 1f) / 2f))
 
-        var score = 0.50f * audioScore + 0.20f * moodScore + 0.15f * genreScore + 0.15f * eraScore
-        if (genreScore < 0.50f) score *= 0.45f
-        if (targetProf.mood.label != candProf.mood.label && moodScore < 0.50f) score *= 0.50f
-        if (targetProf.era.label != candProf.era.label && eraScore < 0.53f) score *= 0.45f
-        return score
+        var score = 0.46f * audioScore + 0.27f * moodScore + 0.19f * genreScore + 0.08f * eraScore
+
+        val calmMoods = setOf("Меланхолия", "Чилл", "Спокойный", "Атмосферный")
+        val aggressiveMoods = setOf("Драйв", "Танцевальный", "Мрачный", "Агрессивный", "Энергичный")
+        val aggressiveGenres = setOf("Метал", "Фонк", "Электроника", "Панк", "Хардкор")
+
+        val tCalm = targetProf.mood.label in calmMoods
+        val cCalm = candProf.mood.label in calmMoods
+        val cAgg = candProf.mood.label in aggressiveMoods || candProf.genre.label in aggressiveGenres
+        val tAgg = targetProf.mood.label in aggressiveMoods || targetProf.genre.label in aggressiveGenres
+
+        if (tCalm && cAgg) {
+            score *= if (moodDot < 0.45f) 0.22f else 0.45f
+        } else if (tAgg && cCalm && moodDot < 0.45f) {
+            score *= 0.28f
+        }
+
+        if (targetProf.genre.label != candProf.genre.label) {
+            score *= if (genreDot < 0.40f) 0.50f else 0.82f
+        }
+        if (targetProf.mood.label != candProf.mood.label) {
+            score *= if (moodDot < 0.45f) 0.52f else 0.84f
+        }
+        return score.coerceIn(0f, 0.98f)
     }
 }
